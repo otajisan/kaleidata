@@ -1,0 +1,77 @@
+//! Chart rules: when a kind of chart is representable, and how to build it.
+//!
+//! Each kind of chart has one rule. Conditions (required column types and
+//! counts, cardinality and missing-ratio limits) live in the rule, not scattered
+//! elsewhere. Ranking candidates is a separate scoring step (ADR-0004).
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::schema::Schema;
+use crate::spec::{Channel, ChartKind, ChartSpec};
+use crate::table::Table;
+
+/// Assignment of columns (by index) to channels for one candidate chart.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Binding {
+    /// Column index for each channel.
+    pub channels: BTreeMap<Channel, usize>,
+}
+
+/// Why a candidate could not be turned into a chart.
+///
+/// Reasons are shown in the debug list in the UI. They refer to columns by
+/// index and never contain user data (ADR-0001).
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Unrepresentable {
+    /// The binding refers to a column that does not exist.
+    #[error("column {column} does not exist")]
+    MissingColumn {
+        /// Column index.
+        column: usize,
+    },
+    /// A column has more distinct values than the chart can show.
+    #[error("column {column} has {actual} distinct values (limit {limit})")]
+    TooManyCategories {
+        /// Column index.
+        column: usize,
+        /// Maximum allowed.
+        limit: u64,
+        /// Actual number.
+        actual: u64,
+    },
+    /// A column has too many missing values.
+    #[error("column {column} is {actual:.2} missing (limit {limit:.2})")]
+    TooManyMissing {
+        /// Column index.
+        column: usize,
+        /// Maximum allowed ratio.
+        limit: f64,
+        /// Actual ratio.
+        actual: f64,
+    },
+    /// There are not enough rows to draw the chart.
+    #[error("{actual} rows (need at least {min})")]
+    NotEnoughRows {
+        /// Minimum required.
+        min: u64,
+        /// Actual number.
+        actual: u64,
+    },
+}
+
+/// Rule for one kind of chart.
+pub trait ChartRule {
+    /// Kind of chart this rule produces.
+    fn kind(&self) -> ChartKind;
+
+    /// Lists every column assignment that could be representable, judging from
+    /// the schema only (types, cardinality, missing ratio).
+    fn candidates(&self, schema: &Schema) -> Vec<Binding>;
+
+    /// Builds the chart from the actual data, or explains why it cannot.
+    fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable>;
+}

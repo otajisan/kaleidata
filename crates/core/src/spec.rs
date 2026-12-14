@@ -1,0 +1,170 @@
+//! `ChartSpec`: the library-independent definition of a chart (ADR-0004).
+//!
+//! The core stops here. Front ends translate a `ChartSpec` into the options of
+//! a rendering library (ECharts, ADR-0003) through an adapter.
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{Error, Result};
+use crate::schema::MeasureType;
+use crate::table::Value;
+
+/// Version of the `ChartSpec` format. Bump it on any incompatible change and
+/// record the change in an ADR.
+pub const SPEC_VERSION: u32 = 1;
+
+/// Kind of chart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ChartKind {
+    /// Plain table.
+    Table,
+    /// Bar chart.
+    Bar,
+    /// Line chart.
+    Line,
+    /// Scatter plot.
+    Scatter,
+    /// Pie chart.
+    Pie,
+    /// Heatmap.
+    Heatmap,
+}
+
+/// Visual channel that a column is mapped to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Channel {
+    /// Horizontal position.
+    X,
+    /// Vertical position.
+    Y,
+    /// Color (series or intensity).
+    Color,
+    /// Mark size.
+    Size,
+    /// Angle (pie slices).
+    Theta,
+}
+
+/// Aggregation applied to a field before plotting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Aggregate {
+    /// Number of rows.
+    Count,
+    /// Sum of values.
+    Sum,
+    /// Arithmetic mean.
+    Mean,
+    /// Minimum.
+    Min,
+    /// Maximum.
+    Max,
+}
+
+/// Mapping of one field of `data` to a channel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Encoding {
+    /// Channel the field drives.
+    pub channel: Channel,
+    /// Index into `ChartData::fields`.
+    pub field: usize,
+    /// How the field should be scaled.
+    pub measure: MeasureType,
+    /// Aggregation already applied by the core, if any (for axis labels).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aggregate: Option<Aggregate>,
+}
+
+/// Data to plot, already aggregated or sampled by the core. Stored by column.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChartData {
+    /// Field names, used for labels only. Untrusted text: render it as text,
+    /// never as HTML.
+    pub fields: Vec<String>,
+    /// One vector per field; all have the same length (see `ChartSpec::validate`).
+    pub columns: Vec<Vec<Value>>,
+}
+
+// Hand-written so that field names and values never appear in debug output.
+impl std::fmt::Debug for ChartData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let rows = self.columns.first().map_or(0, Vec::len);
+        write!(
+            f,
+            "ChartData(<{} fields x {rows} rows redacted>)",
+            self.fields.len()
+        )
+    }
+}
+
+/// A chart that can be drawn by any rendering library.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChartSpec {
+    /// Format version; always `SPEC_VERSION` when produced by this crate.
+    pub spec_version: u32,
+    /// Kind of chart.
+    pub kind: ChartKind,
+    /// How fields map to channels.
+    pub encodings: Vec<Encoding>,
+    /// Data to plot.
+    pub data: ChartData,
+}
+
+impl ChartSpec {
+    /// Checks the invariants that the type system does not enforce. Call it on
+    /// every spec that comes from outside this crate (WASM boundary, files).
+    ///
+    /// - `spec_version` equals `SPEC_VERSION`
+    /// - `data.fields` and `data.columns` have the same number of entries
+    /// - every column has the same length
+    /// - every `encodings[].field` points into `data.fields`
+    /// - every number is finite (build them with `Value::number`)
+    ///
+    /// It does not check duplicate channels or whether `measure` matches the
+    /// data; adapters must not rely on those.
+    pub fn validate(&self) -> Result<()> {
+        if self.spec_version != SPEC_VERSION {
+            return Err(Error::UnsupportedSpecVersion {
+                version: self.spec_version,
+            });
+        }
+        if self.data.fields.len() != self.data.columns.len() {
+            return Err(Error::InvalidSpec {
+                reason: "fields and columns differ in count",
+            });
+        }
+        if let Some(first) = self.data.columns.first()
+            && self.data.columns.iter().any(|c| c.len() != first.len())
+        {
+            return Err(Error::InvalidSpec {
+                reason: "columns differ in length",
+            });
+        }
+        if self
+            .encodings
+            .iter()
+            .any(|e| e.field >= self.data.fields.len())
+        {
+            return Err(Error::InvalidSpec {
+                reason: "encoding refers to a missing field",
+            });
+        }
+        if self
+            .data
+            .columns
+            .iter()
+            .flatten()
+            .any(|v| matches!(v, Value::Number(n) if !n.is_finite()))
+        {
+            return Err(Error::InvalidSpec {
+                reason: "data contains a non-finite number",
+            });
+        }
+        Ok(())
+    }
+}
