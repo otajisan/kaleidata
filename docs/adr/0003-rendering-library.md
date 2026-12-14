@@ -49,6 +49,7 @@ kaleidata-core ──ChartSpec(JSON)──▶ apps/web のアダプター ──
 - コア（Rust）は ChartSpec（ADR-0004）までを出力し、ECharts を知らない
 - アダプターは ChartSpec を受け取って ECharts の option を返す純粋な関数として書き、ChartKind ごとに分ける。単体テストは option を検証する
 - ECharts は `echarts/core` から、使うチャートとコンポーネントだけを import する
+- 列名と値はユーザーのデータで、信頼しない文字列として扱う。ツールチップやラベルに HTML の文字列を連結する formatter を使わず、テキストとして描画する（ADR-0004）
 
 ## 結果
 

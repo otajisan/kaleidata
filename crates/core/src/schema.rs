@@ -40,11 +40,12 @@ pub enum MeasureType {
 }
 
 /// Summary of one column.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+///
+/// A column is identified by its position in `Schema::columns`. Rules and
+/// reasons refer to columns by that index, never by name, so that names do not
+/// leak into logs.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct ColumnProfile {
-    /// Position of the column in the table. Rules and reasons refer to columns
-    /// by index, never by name, so that names do not leak into logs.
-    pub index: usize,
     /// Column name as found in the input. Only the UI displays it.
     pub name: String,
     /// Inferred physical type.
@@ -57,12 +58,25 @@ pub struct ColumnProfile {
     pub missing_ratio: f64,
 }
 
+// Hand-written so that the column name (user data) never appears in debug output.
+impl std::fmt::Debug for ColumnProfile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ColumnProfile")
+            .field("name", &"<redacted>")
+            .field("data_type", &self.data_type)
+            .field("measure", &self.measure)
+            .field("cardinality", &self.cardinality)
+            .field("missing_ratio", &self.missing_ratio)
+            .finish()
+    }
+}
+
 /// Summary of a whole table.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Schema {
     /// Number of rows.
     pub row_count: u64,
-    /// One profile per column, ordered by `index`.
+    /// One profile per column; the position is the column index.
     pub columns: Vec<ColumnProfile>,
 }
 

@@ -8,21 +8,50 @@ use serde::{Deserialize, Serialize};
 use crate::schema::Schema;
 
 /// A single cell value.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+///
+/// JSON has no NaN or infinity, so build numbers with [`Value::number`], which
+/// turns them into `Null`. Integers beyond ±2^53 cannot be represented exactly
+/// as `Number` and must be passed as `Text` (ADR-0004).
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Value {
     /// Missing value.
     Null,
     /// Boolean.
     Bool(bool),
-    /// Number.
+    /// Finite number.
     Number(f64),
     /// Text, including dates in ISO 8601.
     Text(String),
 }
 
+impl Value {
+    /// Returns `Number(n)` for finite `n`, and `Null` for NaN or infinity.
+    pub fn number(n: f64) -> Self {
+        if n.is_finite() {
+            Value::Number(n)
+        } else {
+            Value::Null
+        }
+    }
+}
+
+// The Debug impls below are hand-written so that user data never appears in
+// debug output, panic messages or logs (ADR-0001).
+
+impl std::fmt::Debug for Value {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Value::Null => f.write_str("Null"),
+            Value::Bool(_) => f.write_str("Bool(<redacted>)"),
+            Value::Number(_) => f.write_str("Number(<redacted>)"),
+            Value::Text(_) => f.write_str("Text(<redacted>)"),
+        }
+    }
+}
+
 /// Values of one column. Missing values are `None`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 #[non_exhaustive]
 pub enum Column {
     /// Integers.
@@ -33,6 +62,35 @@ pub enum Column {
     Boolean(Vec<Option<bool>>),
     /// Text.
     Text(Vec<Option<String>>),
+}
+
+impl Column {
+    /// Number of values, including missing ones.
+    pub fn len(&self) -> usize {
+        match self {
+            Column::Integer(v) => v.len(),
+            Column::Float(v) => v.len(),
+            Column::Boolean(v) => v.len(),
+            Column::Text(v) => v.len(),
+        }
+    }
+
+    /// Returns true if the column has no values.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+impl std::fmt::Debug for Column {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let kind = match self {
+            Column::Integer(_) => "Integer",
+            Column::Float(_) => "Float",
+            Column::Boolean(_) => "Boolean",
+            Column::Text(_) => "Text",
+        };
+        write!(f, "{kind}(<{} values redacted>)", self.len())
+    }
 }
 
 /// A parsed table together with its schema.

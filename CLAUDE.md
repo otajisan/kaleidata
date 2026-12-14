@@ -123,6 +123,7 @@ PR を出す前に、Rust と Web の lint・テストがすべて通ること�
 ### Rust
 - `kaleidata-core` では `unwrap` / `expect` / `panic!` を使わない（テストは可）。エラーは `thiserror` で型を定義する。
 - WASM 境界をまたぐ型は `serde` でシリアライズできるようにし、境界の API は小さく保つ。
+- ユーザーのデータ（値・列名）を持つ型は `Debug` を derive せず、中身を出さない実装を手書きする。外から受け取った `ChartSpec` は `validate()` を通してから使う（ADR-0004）。
 - 大きなデータのコピーを避ける。列指向（Arrow）で持ち、行ごとのアロケーションを増やさない。
 - 公開 API には doc コメントを書く。
 

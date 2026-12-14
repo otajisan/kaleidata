@@ -3,11 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use kaleidata_core::spec::{Aggregate, ChartData};
-use kaleidata_core::table::Value;
 use kaleidata_core::{
-    Binding, Channel, ChartKind, ChartRule, ChartSpec, ColumnProfile, DataType, Encoding,
-    MeasureType, SPEC_VERSION, Schema, Table, Unrepresentable,
+    Aggregate, Binding, Channel, ChartData, ChartKind, ChartRule, ChartSpec, Column, ColumnProfile,
+    DataType, Encoding, Error, MeasureType, SPEC_VERSION, Schema, Table, Unrepresentable, Value,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -55,7 +53,6 @@ fn sample_schema() -> Schema {
     Schema {
         row_count: 3,
         columns: vec![ColumnProfile {
-            index: 0,
             name: "category".into(),
             data_type: DataType::String,
             measure: MeasureType::Nominal,
@@ -130,10 +127,96 @@ fn unrepresentable_is_tagged_and_has_no_user_data() {
 }
 
 #[test]
-fn spec_version_is_rejected_by_type_when_missing() {
+fn spec_without_version_fails_to_deserialize() {
     let mut value = serde_json::to_value(sample_spec()).unwrap();
     value.as_object_mut().unwrap().remove("spec_version");
     assert!(serde_json::from_value::<ChartSpec>(value).is_err());
+}
+
+#[test]
+fn validate_accepts_a_consistent_spec() {
+    assert_eq!(sample_spec().validate(), Ok(()));
+}
+
+#[test]
+fn validate_rejects_unknown_version() {
+    let mut spec = sample_spec();
+    spec.spec_version = SPEC_VERSION + 1;
+    assert_eq!(
+        spec.validate(),
+        Err(Error::UnsupportedSpecVersion {
+            version: SPEC_VERSION + 1
+        })
+    );
+}
+
+#[test]
+fn validate_rejects_inconsistent_data() {
+    let mut fewer_columns = sample_spec();
+    fewer_columns.data.columns.pop();
+    assert!(matches!(
+        fewer_columns.validate(),
+        Err(Error::InvalidSpec { .. })
+    ));
+
+    let mut ragged = sample_spec();
+    ragged.data.columns[1].pop();
+    assert!(matches!(ragged.validate(), Err(Error::InvalidSpec { .. })));
+
+    let mut bad_field = sample_spec();
+    bad_field.encodings[0].field = 99;
+    assert!(matches!(
+        bad_field.validate(),
+        Err(Error::InvalidSpec { .. })
+    ));
+}
+
+#[test]
+fn validate_rejects_bad_specs_coming_from_json() {
+    let text = r#"{"spec_version":1,"kind":"bar","encodings":[{"channel":"x","field":5,"measure":"nominal"}],"data":{"fields":["a"],"columns":[[1]]}}"#;
+    let spec: ChartSpec = serde_json::from_str(text).unwrap();
+    assert!(spec.validate().is_err());
+}
+
+#[test]
+fn value_number_turns_non_finite_into_null() {
+    assert_eq!(Value::number(1.5), Value::Number(1.5));
+    assert_eq!(Value::number(f64::NAN), Value::Null);
+    assert_eq!(Value::number(f64::INFINITY), Value::Null);
+    assert_eq!(Value::number(f64::NEG_INFINITY), Value::Null);
+    round_trip(&Value::number(f64::NAN));
+}
+
+#[test]
+fn debug_output_never_contains_user_data() {
+    let secret = "s3cret-person@example.com";
+    let profile = ColumnProfile {
+        name: secret.into(),
+        data_type: DataType::String,
+        measure: MeasureType::Nominal,
+        cardinality: 1,
+        missing_ratio: 0.0,
+    };
+    let table = Table {
+        schema: Schema {
+            row_count: 1,
+            columns: vec![profile.clone()],
+        },
+        columns: vec![Column::Text(vec![Some(secret.into())])],
+    };
+    let mut spec = sample_spec();
+    spec.data.fields[0] = secret.into();
+    spec.data.columns[0][0] = Value::Text(secret.into());
+
+    for text in [
+        format!("{profile:?}"),
+        format!("{table:?}"),
+        format!("{spec:?}"),
+        format!("{:?}", Value::Number(42.125)),
+    ] {
+        assert!(!text.contains(secret), "leaked: {text}");
+        assert!(!text.contains("42.125"), "leaked: {text}");
+    }
 }
 
 /// A rule can be implemented against the trait as designed in ADR-0004.

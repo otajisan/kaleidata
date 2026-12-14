@@ -18,8 +18,8 @@ pub mod table;
 pub use error::{Error, Result};
 pub use rule::{Binding, ChartRule, Unrepresentable};
 pub use schema::{ColumnProfile, DataType, MeasureType, Schema};
-pub use spec::{Channel, ChartKind, ChartSpec, Encoding, SPEC_VERSION};
-pub use table::{Column, Table};
+pub use spec::{Aggregate, Channel, ChartData, ChartKind, ChartSpec, Encoding, SPEC_VERSION};
+pub use table::{Column, Table, Value};
 
 /// Returns the version of `kaleidata-core`.
 ///

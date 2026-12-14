@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::{Error, Result};
 use crate::schema::MeasureType;
 use crate::table::Value;
 
@@ -80,12 +81,25 @@ pub struct Encoding {
 }
 
 /// Data to plot, already aggregated or sampled by the core. Stored by column.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChartData {
-    /// Field names, used for labels only.
+    /// Field names, used for labels only. Untrusted text: render it as text,
+    /// never as HTML.
     pub fields: Vec<String>,
-    /// One vector per field; all have the same length.
+    /// One vector per field; all have the same length (see `ChartSpec::validate`).
     pub columns: Vec<Vec<Value>>,
+}
+
+// Hand-written so that field names and values never appear in debug output.
+impl std::fmt::Debug for ChartData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let rows = self.columns.first().map_or(0, Vec::len);
+        write!(
+            f,
+            "ChartData(<{} fields x {rows} rows redacted>)",
+            self.fields.len()
+        )
+    }
 }
 
 /// A chart that can be drawn by any rendering library.
@@ -99,4 +113,43 @@ pub struct ChartSpec {
     pub encodings: Vec<Encoding>,
     /// Data to plot.
     pub data: ChartData,
+}
+
+impl ChartSpec {
+    /// Checks the invariants that the type system does not enforce. Call it on
+    /// every spec that comes from outside this crate (WASM boundary, files).
+    ///
+    /// - `spec_version` equals `SPEC_VERSION`
+    /// - `data.fields` and `data.columns` have the same number of entries
+    /// - every column has the same length
+    /// - every `encodings[].field` points into `data.fields`
+    pub fn validate(&self) -> Result<()> {
+        if self.spec_version != SPEC_VERSION {
+            return Err(Error::UnsupportedSpecVersion {
+                version: self.spec_version,
+            });
+        }
+        if self.data.fields.len() != self.data.columns.len() {
+            return Err(Error::InvalidSpec {
+                reason: "fields and columns differ in count",
+            });
+        }
+        if let Some(first) = self.data.columns.first()
+            && self.data.columns.iter().any(|c| c.len() != first.len())
+        {
+            return Err(Error::InvalidSpec {
+                reason: "columns differ in length",
+            });
+        }
+        if self
+            .encodings
+            .iter()
+            .any(|e| e.field >= self.data.fields.len())
+        {
+            return Err(Error::InvalidSpec {
+                reason: "encoding refers to a missing field",
+            });
+        }
+        Ok(())
+    }
 }

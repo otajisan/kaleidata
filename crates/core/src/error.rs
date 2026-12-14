@@ -10,6 +10,18 @@ pub enum Error {
     /// The input contained no data.
     #[error("input is empty")]
     EmptyInput,
+    /// A `ChartSpec` uses a format version this crate does not understand.
+    #[error("unsupported ChartSpec version {version}")]
+    UnsupportedSpecVersion {
+        /// Version found in the spec.
+        version: u32,
+    },
+    /// A `ChartSpec` is internally inconsistent.
+    #[error("invalid ChartSpec: {reason}")]
+    InvalidSpec {
+        /// Fixed description of the problem; never contains user data.
+        reason: &'static str,
+    },
 }
 
 /// Result type of `kaleidata-core`.
