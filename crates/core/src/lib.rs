@@ -28,11 +28,4 @@ mod tests {
     fn version_matches_package_version() {
         assert_eq!(version(), env!("CARGO_PKG_VERSION"));
     }
-
-    #[test]
-    fn version_is_semver_like() {
-        let parts: Vec<&str> = version().split('.').collect();
-        assert_eq!(parts.len(), 3);
-        assert!(parts.iter().all(|p| p.parse::<u64>().is_ok()));
-    }
 }

@@ -78,7 +78,7 @@ kaleidata/
 
 | 領域 | 採用 | 備考 |
 |---|---|---|
-| コア | Rust（stable）、`csv`、`serde` / `serde_json`、`arrow-rs` | Polars は WASM のサイズが大きいので、使うならネイティブ版だけ |
+| コア | Rust（stable。版は `rust-toolchain.toml` で固定し、上げるときは同じ PR で `rust-version` も更新する）、`csv`、`serde` / `serde_json`、`arrow-rs` | Polars は WASM のサイズが大きいので、使うならネイティブ版だけ |
 | WASM | `wasm-bindgen`、ターゲット `wasm32-unknown-unknown` | ビルドツール（wasm-pack か wasm-bindgen-cli）は M0 で決めて ADR に残す |
 | Worker | Web Worker ＋ Comlink | |
 | フロント | SvelteKit（adapter-static）、TypeScript（strict）、Vite | |
