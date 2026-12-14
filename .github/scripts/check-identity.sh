@@ -24,18 +24,24 @@ is_in_list() {
 }
 
 if ! is_in_list "$PR_AUTHOR" "${allowed_pr_authors[@]}"; then
-  fail "PR の作成者が許可リストにありません: $PR_AUTHOR"
+  # Do not echo the login: the Actions log of a public repository is world-readable.
+  fail "PR の作成者が許可リストにありません。"
 fi
 
 commits="$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/commits" | jq -s 'add')"
 
+# The pulls/commits API returns at most 250 commits; anything beyond that would go unchecked.
+if (($(jq 'length' <<<"$commits") >= 250)); then
+  fail "PR のコミットが 250 件以上あり、すべてを確認できません。"
+fi
+
 # login を特定できないコミットは "-" になり、許可リストに一致しないので失敗する。
 while IFS=$'\t' read -r sha author committer; do
   if ! is_in_list "$author" "${allowed_commit_logins[@]}"; then
-    fail "コミット $sha の author が許可リストにありません: $author"
+    fail "コミット $sha の author が許可リストにありません。"
   fi
   if ! is_in_list "$committer" "${allowed_commit_logins[@]}"; then
-    fail "コミット $sha の committer が許可リストにありません: $committer"
+    fail "コミット $sha の committer が許可リストにありません。"
   fi
 done < <(jq -r '.[] | [.sha, (.author.login // "-"), (.committer.login // "-")] | @tsv' <<<"$commits")
 
