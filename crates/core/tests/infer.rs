@@ -74,6 +74,30 @@ fn too_many_misfits_keep_the_column_as_text() {
 }
 
 #[test]
+fn just_below_the_threshold_stays_text() {
+    // 18 of 20 cells are integers: 90%, below the 95% threshold.
+    let mut csv = String::from("n\n");
+    for i in 1..=18 {
+        csv.push_str(&format!("{i}\n"));
+    }
+    csv.push_str("x\ny\n");
+    assert_eq!(types(&table(&csv)), [DataType::String]);
+}
+
+#[test]
+fn offsets_are_converted_to_utc() {
+    let table = table("at\n1970-01-01T09:00:00+09:00\n1970-01-01T00:00:00Z\n");
+    assert!(matches!(&table.columns[0], Column::DateTime(v) if v[..] == [Some(0), Some(0)]));
+    assert_eq!(table.schema.columns[0].cardinality, 1);
+}
+
+#[test]
+fn negative_and_positive_zero_are_one_value() {
+    let table = table("x\n0.0\n-0.0\n1.5\n");
+    assert_eq!(table.schema.columns[0].cardinality, 2);
+}
+
+#[test]
 fn integers_and_floats_mix_into_float() {
     let table = table("n\n1\n2.5\n-3\n1e2\n");
     assert_eq!(types(&table), [DataType::Float]);
@@ -96,6 +120,18 @@ fn booleans_dates_and_datetimes() {
     );
     assert!(matches!(&table.columns[1], Column::Date(v) if v[0] == Some(19_725)));
     assert!(matches!(&table.columns[2], Column::DateTime(v) if v[1] == Some(19_726 * 86_400_000)));
+}
+
+#[test]
+fn a_few_datetimes_among_dates_make_a_datetime_column() {
+    let mut csv = String::from("at\n");
+    for day in 1..=28 {
+        csv.push_str(&format!("2024-02-{day:02}\n"));
+    }
+    csv.push_str("2024-03-01T12:30:00\n");
+    let table = table(&csv);
+    assert_eq!(types(&table), [DataType::DateTime]);
+    assert_eq!(table.schema.columns[0].missing_ratio, 0.0);
 }
 
 #[test]

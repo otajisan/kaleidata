@@ -34,43 +34,38 @@ fn split_sign(cell: &str) -> (bool, &str) {
     }
 }
 
-/// Digits of an integer part, with optional thousands separators (`1,234`).
+/// Value of an integer part, with optional thousands separators (`1,234`).
 /// Rejects leading zeros (`007`), which usually mean a code, not a number.
-fn integer_digits(part: &str) -> Option<String> {
-    if part.is_empty() {
+/// Returns `None` past `u64::MAX`. Does not allocate.
+fn integer_value(part: &str) -> Option<u64> {
+    let bytes = part.as_bytes();
+    if bytes.is_empty() || (bytes.len() > 1 && bytes.first() == Some(&b'0')) {
         return None;
     }
-    let digits = if part.contains(',') {
+    if part.contains(',') {
         let mut groups = part.split(',');
         let first = groups.next()?;
-        if first.is_empty() || first.len() > 3 {
+        if first.is_empty() || first.len() > 3 || groups.any(|group| group.len() != 3) {
             return None;
         }
-        let mut digits = first.to_owned();
-        for group in groups {
-            if group.len() != 3 {
-                return None;
+    }
+    let mut value: u64 = 0;
+    for byte in bytes {
+        match byte {
+            b'0'..=b'9' => {
+                value = value.checked_mul(10)?.checked_add(u64::from(byte - b'0'))?;
             }
-            digits.push_str(group);
+            b',' => {}
+            _ => return None,
         }
-        digits
-    } else {
-        part.to_owned()
-    };
-    if !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
     }
-    if digits.len() > 1 && digits.starts_with('0') {
-        return None;
-    }
-    Some(digits)
+    Some(value)
 }
 
 /// Whole numbers within ±2^53, such as `42`, `-7` or `1,234`.
 pub(super) fn parse_integer(cell: &str) -> Option<i64> {
     let (negative, rest) = split_sign(cell);
-    let digits = integer_digits(rest)?;
-    let value: i64 = digits.parse().ok()?;
+    let value = i64::try_from(integer_value(rest)?).ok()?;
     if value > MAX_SAFE_INTEGER {
         return None;
     }
@@ -79,8 +74,9 @@ pub(super) fn parse_integer(cell: &str) -> Option<i64> {
 
 /// Decimal numbers such as `1.5`, `-.5`, `1e3` or `1,234.5`. Integers beyond
 /// ±2^53 are rejected so that long identifiers stay text (ADR-0004).
+/// Allocates only for numbers with thousands separators.
 pub(super) fn parse_float(cell: &str) -> Option<f64> {
-    let (negative, rest) = split_sign(cell);
+    let (_, rest) = split_sign(cell);
     let (mantissa, exponent) = match rest.find(['e', 'E']) {
         Some(at) => (rest.get(..at)?, Some(rest.get(at + 1..)?)),
         None => (rest, None),
@@ -89,11 +85,14 @@ pub(super) fn parse_float(cell: &str) -> Option<f64> {
         Some((integer, fraction)) => (integer, Some(fraction)),
         None => (mantissa, None),
     };
-    let integer = if integer.is_empty() && fraction.is_some_and(|f| !f.is_empty()) {
-        String::from("0")
+    let integer_ok = if integer.is_empty() {
+        fraction.is_some_and(|f| !f.is_empty())
     } else {
-        integer_digits(integer)?
+        integer_value(integer).is_some()
     };
+    if !integer_ok {
+        return None;
+    }
     if let Some(fraction) = fraction
         && !fraction.bytes().all(|b| b.is_ascii_digit())
     {
@@ -105,23 +104,16 @@ pub(super) fn parse_float(cell: &str) -> Option<f64> {
             return None;
         }
     }
-    if fraction.is_none() && exponent.is_none() && parse_integer(&integer).is_none() {
+    if fraction.is_none() && exponent.is_none() && parse_integer(cell).is_none() {
         return None;
     }
-    let mut text = String::with_capacity(cell.len());
-    if negative {
-        text.push('-');
-    }
-    text.push_str(&integer);
-    if let Some(fraction) = fraction {
-        text.push('.');
-        text.push_str(fraction);
-    }
-    if let Some(exponent) = exponent {
-        text.push('e');
-        text.push_str(exponent);
-    }
-    let value: f64 = text.parse().ok()?;
+    // The structure is validated, so the standard parser accepts the cell
+    // once thousands separators are removed.
+    let value: f64 = if cell.contains(',') {
+        cell.replace(',', "").parse().ok()?
+    } else {
+        cell.parse().ok()?
+    };
     value.is_finite().then_some(value)
 }
 
@@ -193,9 +185,16 @@ pub(super) fn parse_datetime(cell: &str) -> Option<i64> {
     } else if let Some(sign_at) = time.rfind(['+', '-']) {
         let (clock, offset) = time.split_at(sign_at);
         let sign = if offset.starts_with('-') { -1 } else { 1 };
-        let offset = offset.get(1..)?.replace(':', "");
+        // `+09`, `+0900` or `+09:00`.
+        let offset = offset.get(1..)?;
         let hours: i64 = number(offset.get(..2)?, 2, 2)?;
-        let minutes: i64 = number(offset.get(2..)?, 2, 2)?;
+        let rest = offset.get(2..)?;
+        let rest = rest.strip_prefix(':').unwrap_or(rest);
+        let minutes: i64 = if rest.is_empty() && offset.len() == 2 {
+            0
+        } else {
+            number(rest, 2, 2)?
+        };
         if hours > 23 || minutes > 59 {
             return None;
         }
@@ -327,6 +326,7 @@ mod tests {
         assert_eq!(parse_datetime("1970-01-01T00:00:01.5"), Some(1_500));
         assert_eq!(parse_datetime("1970-01-01T09:00:00+09:00"), Some(0));
         assert_eq!(parse_datetime("1970-01-01T09:00:00+0900"), Some(0));
+        assert_eq!(parse_datetime("1970-01-01T09:00+09"), Some(0));
         assert_eq!(parse_datetime("1969-12-31T15:00:00-09:00"), Some(0));
         for no in [
             "1970-01-01",

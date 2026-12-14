@@ -77,10 +77,14 @@ fn infer_column(name: &str, cells: &TextColumn, rows: usize) -> (ColumnProfile, 
         DataType::Integer
     } else if fits(&|c| parse_float(c).is_some()) {
         DataType::Float
-    } else if fits(&|c| parse_date(c).is_some()) {
-        DataType::Date
     } else if fits(&|c| parse_datetime(c).is_some() || parse_date(c).is_some()) {
-        DataType::DateTime
+        // Any date-time among the dates makes the whole column date-times, so
+        // that no time is dropped.
+        if present().any(|c| parse_datetime(c).is_some()) {
+            DataType::DateTime
+        } else {
+            DataType::Date
+        }
     } else {
         DataType::String
     };
