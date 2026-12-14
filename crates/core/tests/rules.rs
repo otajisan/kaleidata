@@ -1,0 +1,336 @@
+//! The six basic chart rules and the evaluation of every candidate.
+
+use std::fmt::Write as _;
+
+use kaleidata_core::limits::{
+    MAX_BAR_CATEGORIES, MAX_CANDIDATES_PER_KIND, MAX_PIE_SLICES, MAX_SCATTER_POINTS, MAX_TABLE_ROWS,
+};
+use kaleidata_core::rules::{BarRule, HeatmapRule, ScatterRule, TableRule};
+use kaleidata_core::{
+    Aggregate, Binding, Channel, ChartKind, ChartRule, ChartSpec, DelimitedOptions, Evaluation,
+    Table, Unrepresentable, Value, evaluate, infer, read_delimited,
+};
+use proptest::prelude::*;
+
+fn table(csv: &str) -> Table {
+    let raw = read_delimited(
+        csv,
+        &DelimitedOptions {
+            delimiter: None,
+            has_header: Some(true),
+        },
+    )
+    .expect("readable");
+    infer(&raw.table)
+}
+
+fn sales() -> Table {
+    table(include_str!("../../../fixtures/csv/sales.csv"))
+}
+
+fn binding(pairs: &[(Channel, usize)]) -> Binding {
+    Binding {
+        channels: pairs.iter().copied().collect(),
+    }
+}
+
+fn specs_of(evaluation: &Evaluation, kind: ChartKind) -> Vec<&ChartSpec> {
+    evaluation.specs.iter().filter(|s| s.kind == kind).collect()
+}
+
+fn reasons_of(evaluation: &Evaluation, kind: ChartKind) -> Vec<&Unrepresentable> {
+    evaluation
+        .rejected
+        .iter()
+        .filter(|r| r.kind == kind)
+        .map(|r| &r.reason)
+        .collect()
+}
+
+/// CSV with one categorical column `c` holding `categories` distinct values,
+/// each on two rows, and a numeric column `n`.
+fn categories(categories: usize) -> Table {
+    let mut csv = String::from("c,n\n");
+    for i in 0..categories * 2 {
+        writeln!(csv, "k{},{}", i % categories, i).expect("string");
+    }
+    table(&csv)
+}
+
+#[test]
+fn sales_gives_every_basic_kind() {
+    let evaluation = evaluate(&sales(), 7);
+    for kind in [
+        ChartKind::Table,
+        ChartKind::Bar,
+        ChartKind::Line,
+        ChartKind::Scatter,
+        ChartKind::Pie,
+        ChartKind::Heatmap,
+    ] {
+        assert!(!specs_of(&evaluation, kind).is_empty(), "{kind:?}");
+    }
+    for spec in &evaluation.specs {
+        spec.validate().expect("valid");
+    }
+}
+
+#[test]
+fn specs_are_ordered_by_kind() {
+    let evaluation = evaluate(&sales(), 7);
+    let kinds: Vec<ChartKind> = evaluation.specs.iter().map(|s| s.kind).collect();
+    let mut sorted = kinds.clone();
+    sorted.sort();
+    assert_eq!(kinds, sorted);
+}
+
+#[test]
+fn bar_counts_rows_without_a_value_column() {
+    let spec = BarRule
+        .build(&sales(), &binding(&[(Channel::X, 1)]))
+        .expect("buildable");
+    assert_eq!(spec.data.fields, ["product", "count"]);
+    assert_eq!(spec.encodings[1].aggregate, Some(Aggregate::Count));
+    assert_eq!(spec.data.columns[0].len(), 3);
+}
+
+#[test]
+fn bar_sums_a_value_column() {
+    let spec = BarRule
+        .build(&sales(), &binding(&[(Channel::X, 1), (Channel::Y, 2)]))
+        .expect("buildable");
+    assert_eq!(spec.data.fields, ["product", "units"]);
+    assert_eq!(spec.encodings[1].aggregate, Some(Aggregate::Sum));
+}
+
+#[test]
+fn bar_category_limit_is_inclusive() {
+    let at_limit = categories(MAX_BAR_CATEGORIES as usize);
+    BarRule
+        .build(&at_limit, &binding(&[(Channel::X, 0)]))
+        .expect("at the limit");
+
+    let over = categories(MAX_BAR_CATEGORIES as usize + 1);
+    assert_eq!(
+        BarRule.build(&over, &binding(&[(Channel::X, 0)])),
+        Err(Unrepresentable::TooManyCategories {
+            column: 0,
+            limit: MAX_BAR_CATEGORIES,
+            actual: MAX_BAR_CATEGORIES + 1,
+        })
+    );
+}
+
+#[test]
+fn pie_slice_limit_is_inclusive() {
+    let at_limit = evaluate(&categories(MAX_PIE_SLICES as usize), 0);
+    assert!(!specs_of(&at_limit, ChartKind::Pie).is_empty());
+
+    let over = evaluate(&categories(MAX_PIE_SLICES as usize + 1), 0);
+    assert!(specs_of(&over, ChartKind::Pie).is_empty());
+    assert!(
+        reasons_of(&over, ChartKind::Pie)
+            .iter()
+            .all(|r| matches!(r, Unrepresentable::TooManyCategories { .. }))
+    );
+}
+
+#[test]
+fn a_single_category_is_too_few() {
+    let evaluation = evaluate(&table("c,n\na,1\na,2\na,3\n"), 0);
+    assert!(specs_of(&evaluation, ChartKind::Bar).is_empty());
+    assert!(reasons_of(&evaluation, ChartKind::Bar).contains(
+        &&Unrepresentable::TooFewCategories {
+            column: 0,
+            min: 2,
+            actual: 1,
+        }
+    ));
+}
+
+#[test]
+fn pie_rejects_negative_totals() {
+    let evaluation = evaluate(&table("c,n\na,1\nb,-5\na,2\nb,-1\n"), 0);
+    assert!(
+        reasons_of(&evaluation, ChartKind::Pie)
+            .contains(&&Unrepresentable::NotPositive { column: 1 })
+    );
+    // The count pie is still fine.
+    assert_eq!(specs_of(&evaluation, ChartKind::Pie).len(), 1);
+}
+
+#[test]
+fn mostly_missing_columns_are_rejected() {
+    let evaluation = evaluate(&table("c,n\na,1\nb,\n,\n,\n,\n"), 0);
+    assert!(
+        reasons_of(&evaluation, ChartKind::Bar)
+            .iter()
+            .any(|r| matches!(r, Unrepresentable::TooManyMissing { column: 0, .. }))
+    );
+}
+
+#[test]
+fn empty_data_gives_no_charts() {
+    let evaluation = evaluate(&table("a,b,c\n"), 0);
+    assert!(evaluation.specs.is_empty());
+    assert!(
+        reasons_of(&evaluation, ChartKind::Table)
+            .contains(&&Unrepresentable::NotEnoughRows { min: 1, actual: 0 })
+    );
+}
+
+#[test]
+fn one_row_gives_only_a_table() {
+    let evaluation = evaluate(&sales_first_rows(1), 0);
+    let kinds: Vec<ChartKind> = evaluation.specs.iter().map(|s| s.kind).collect();
+    assert_eq!(kinds, [ChartKind::Table]);
+}
+
+fn sales_first_rows(rows: usize) -> Table {
+    let csv: String = include_str!("../../../fixtures/csv/sales.csv")
+        .lines()
+        .take(rows + 1)
+        .map(|line| format!("{line}\n"))
+        .collect();
+    table(&csv)
+}
+
+#[test]
+fn one_column_gives_a_table_and_category_charts_only() {
+    let evaluation = evaluate(&table("c\na\nb\na\nc\n"), 0);
+    let mut kinds: Vec<ChartKind> = evaluation.specs.iter().map(|s| s.kind).collect();
+    kinds.dedup();
+    assert_eq!(kinds, [ChartKind::Table, ChartKind::Bar, ChartKind::Pie]);
+}
+
+#[test]
+fn all_text_columns_give_no_numeric_charts() {
+    let evaluation = evaluate(&table("a,b\nx,p\ny,q\nx,q\ny,p\n"), 0);
+    for kind in [ChartKind::Line, ChartKind::Scatter] {
+        assert!(specs_of(&evaluation, kind).is_empty(), "{kind:?}");
+        assert!(reasons_of(&evaluation, kind).is_empty(), "{kind:?}");
+    }
+    assert_eq!(specs_of(&evaluation, ChartKind::Heatmap).len(), 1);
+}
+
+#[test]
+fn huge_cardinality_is_rejected_with_a_reason() {
+    let mut csv = String::from("id\n");
+    for i in 0..10_000 {
+        writeln!(csv, "id-{i}").expect("string");
+    }
+    let evaluation = evaluate(&table(&csv), 0);
+    let kinds: Vec<ChartKind> = evaluation.specs.iter().map(|s| s.kind).collect();
+    assert_eq!(kinds, [ChartKind::Table]);
+    assert!(
+        reasons_of(&evaluation, ChartKind::Bar)
+            .iter()
+            .all(|r| matches!(r, Unrepresentable::TooManyCategories { actual: 10_000, .. }))
+    );
+}
+
+#[test]
+fn symmetric_kinds_list_each_pair_once() {
+    let schema = sales().schema;
+    let heatmaps = HeatmapRule.candidates(&schema);
+    assert_eq!(heatmaps, [binding(&[(Channel::X, 0), (Channel::Y, 1)])]);
+    let scatters = ScatterRule { seed: 0 }.candidates(&schema);
+    assert_eq!(scatters, [binding(&[(Channel::X, 2), (Channel::Y, 3)])]);
+}
+
+#[test]
+fn candidates_are_capped_on_wide_data() {
+    let header: Vec<String> = (0..40).map(|i| format!("n{i}")).collect();
+    let mut csv = header.join(",");
+    csv.push('\n');
+    for row in 0..5 {
+        let cells: Vec<String> = (0..40).map(|i| (row * 40 + i).to_string()).collect();
+        csv.push_str(&cells.join(","));
+        csv.push('\n');
+    }
+    let schema = table(&csv).schema;
+    // 40 columns give 780 pairs.
+    assert_eq!(
+        ScatterRule { seed: 0 }.candidates(&schema).len(),
+        MAX_CANDIDATES_PER_KIND
+    );
+}
+
+#[test]
+fn table_shows_the_first_rows_only() {
+    let mut csv = String::from("n\n");
+    for i in 0..MAX_TABLE_ROWS + 10 {
+        writeln!(csv, "{i}").expect("string");
+    }
+    let spec = TableRule
+        .build(&table(&csv), &Binding::default())
+        .expect("buildable");
+    assert_eq!(spec.data.columns[0].len(), MAX_TABLE_ROWS);
+    assert_eq!(spec.data.columns[0][0], Value::Number(0.0));
+}
+
+#[test]
+fn scatter_is_sampled_and_reproducible() {
+    let mut csv = String::from("x,y\n");
+    for i in 0..MAX_SCATTER_POINTS * 3 {
+        writeln!(csv, "{i},{}", i * 7 % 101).expect("string");
+    }
+    let table = table(&csv);
+    let both = binding(&[(Channel::X, 0), (Channel::Y, 1)]);
+    let first = ScatterRule { seed: 1 }
+        .build(&table, &both)
+        .expect("buildable");
+    let again = ScatterRule { seed: 1 }
+        .build(&table, &both)
+        .expect("buildable");
+    assert_eq!(first.data.columns[0].len(), MAX_SCATTER_POINTS);
+    assert_eq!(first, again);
+}
+
+#[test]
+fn unbound_and_missing_columns_are_reasons_not_panics() {
+    assert_eq!(
+        BarRule.build(&sales(), &Binding::default()),
+        Err(Unrepresentable::UnboundChannel {
+            channel: Channel::X
+        })
+    );
+    assert_eq!(
+        BarRule.build(&sales(), &binding(&[(Channel::X, 99)])),
+        Err(Unrepresentable::MissingColumn { column: 99 })
+    );
+    assert_eq!(
+        BarRule.build(&sales(), &binding(&[(Channel::X, 2)])),
+        Err(Unrepresentable::WrongMeasure { column: 2 })
+    );
+}
+
+#[test]
+fn reasons_hold_no_names_or_values() {
+    let evaluation = evaluate(&table("secret_name,n\nsecret_value,1\n"), 0);
+    assert!(!evaluation.rejected.is_empty());
+    let json = serde_json::to_string(&evaluation.rejected).expect("serializable");
+    assert!(!json.contains("secret"), "{json}");
+    assert!(!format!("{evaluation:?}").contains("secret"));
+}
+
+proptest! {
+    #[test]
+    fn evaluation_never_panics_and_specs_are_valid(
+        rows in prop::collection::vec(
+            (any::<i16>(), "[a-c]{0,1}", prop::option::of(-1e6f64..1e6)),
+            0..40,
+        ),
+        seed in any::<u64>(),
+    ) {
+        let mut csv = String::from("i,c,f\n");
+        for (i, c, f) in &rows {
+            let f = f.map(|f| f.to_string()).unwrap_or_default();
+            writeln!(csv, "{i},{c},{f}").expect("string");
+        }
+        let evaluation = evaluate(&table(&csv), seed);
+        for spec in &evaluation.specs {
+            prop_assert!(spec.validate().is_ok());
+        }
+    }
+}
