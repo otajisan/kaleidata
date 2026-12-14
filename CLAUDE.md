@@ -20,6 +20,7 @@ kaleidata は、JSON / CSV / TSV などのデータをブラウザにドラッ�
 - ファイルの中身・列名・値を `console.log` やエラー報告に出さない（開発用のデバッグログも、マージ前に消す）。
 - テレメトリ・アクセス解析・外部フォントや CDN の読み込みを足さない。必要になったら ADR を書いて相談する。
 - Web アプリには CSP `connect-src 'self'` を設定し、テストで確認する。
+- `<meta>` の CSP は Web Worker に効かない（同一オリジンの Worker の CSP は、Worker スクリプト自身のレスポンスヘッダーで決まる）。Worker スクリプトには HTTP ヘッダーで CSP（`apps/web/vite.config.ts` の `WORKER_CSP`）を付ける。dev / preview ではプラグインが付ける。静的ホスティングで公開するとき（M4）も同じヘッダーを付ける。Worker のコードでは、ESLint で通信 API（`fetch` など）を禁止している。
 - 任意のサーバーワーカーモード（M5）でも、データはメモリ / tmpfs 上でだけ扱い、ディスクやログに残さない。既定はオフ。
 
 ## アーキテクチャ
@@ -56,7 +57,7 @@ pub trait ChartRule {
 - 新しいグラフの種類は「rule の追加 ＋ フロントのアダプター ＋ テスト」で完結させる。
 - 候補の並び順（見やすそうなものを上位に）はスコア関数で決め、rule とは分ける。
 
-## ディレクトリ構成（M0 で作る予定）
+## ディレクトリ構成
 
 ```
 kaleidata/
@@ -67,7 +68,10 @@ kaleidata/
 │  └─ cli/                 # kaleidata-cli: ネイティブ CLI（M5 で本格化）
 ├─ apps/
 │  └─ web/                 # SvelteKit (adapter-static) + TypeScript
-├─ fixtures/               # テスト用サンプルデータ（業務データ・個人情報は入れない。合成データのみ）
+│     ├─ src/lib/worker/   # Web Worker（Comlink）と、そこで動かすコアの API
+│     └─ generated/wasm/   # pnpm build:wasm の出力（git 管理外。#wasm で import）
+├─ scripts/                # build-wasm.sh など
+├─ fixtures/               # テスト用サンプルデータ（M1 で作る。業務データ・個人情報は入れない。合成データのみ）
 ├─ docs/
 │  └─ adr/                 # Architecture Decision Records（0001-xxx.md）
 ├─ package.json            # pnpm workspace
@@ -90,7 +94,7 @@ kaleidata/
 
 ## コマンド
 
-M0 で実際のコマンドが決まったら、この節を書き換えること。想定は次のとおり:
+前提: Node.js 24 以上と pnpm、rustup（`rust-toolchain.toml` の版が自動で入る）、`Cargo.lock` の wasm-bindgen と同じ版の wasm-bindgen-cli（`cargo install wasm-bindgen-cli --version <版> --locked`。ADR-0002）。
 
 ```bash
 # Rust
@@ -98,16 +102,18 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
-# WASM のビルド（apps/web から使える場所に出力）
-pnpm build:wasm
+# WASM のビルド（apps/web/generated/wasm に出力。git 管理外。apps/web からは #wasm で import）
+pnpm build:wasm          # release
+pnpm build:wasm --dev    # debug
 
-# Web
+# Web（lint / typecheck / test / test:e2e は、先に pnpm build:wasm が必要）
 pnpm install
-pnpm dev          # 開発サーバー
-pnpm lint
-pnpm test         # Vitest
-pnpm test:e2e     # Playwright
-pnpm build        # 静的ファイルを出力
+pnpm dev                 # WASM を debug ビルドしてから開発サーバーを起動
+pnpm lint                # Prettier + ESLint
+pnpm typecheck           # svelte-check（警告でも失敗）
+pnpm test                # Vitest
+pnpm test:e2e            # Playwright（chromium。build + preview に対して実行）
+pnpm build               # WASM を release ビルドしてから、静的ファイルを apps/web/build に出力
 ```
 
 PR を出す前に、Rust と Web の lint・テストがすべて通ることを確認する。

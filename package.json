@@ -8,8 +8,8 @@
 	},
 	"scripts": {
 		"build:wasm": "bash scripts/build-wasm.sh",
-		"dev": "pnpm --filter @kaleidata/web dev",
-		"build": "pnpm --filter @kaleidata/web build",
+		"dev": "pnpm build:wasm --dev && pnpm --filter @kaleidata/web dev",
+		"build": "pnpm build:wasm && pnpm --filter @kaleidata/web build",
 		"lint": "pnpm --filter @kaleidata/web lint",
 		"typecheck": "pnpm --filter @kaleidata/web typecheck",
 		"test": "pnpm --filter @kaleidata/web test",
