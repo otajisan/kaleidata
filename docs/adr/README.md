@@ -24,3 +24,4 @@ kaleidata の設計判断を記録する場所です。ライブラリの選定�
 | 番号 | タイトル | ステータス |
 |---|---|---|
 | [0001](0001-browser-only-processing.md) | データはブラウザの中だけで処理する | Accepted |
+| [0002](0002-wasm-build-tool.md) | WASM のビルドに wasm-bindgen-cli を直接使う | Accepted |

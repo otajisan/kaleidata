@@ -7,6 +7,7 @@
 		"node": ">=24"
 	},
 	"scripts": {
+		"build:wasm": "bash scripts/build-wasm.sh",
 		"dev": "pnpm --filter @kaleidata/web dev",
 		"build": "pnpm --filter @kaleidata/web build",
 		"lint": "pnpm --filter @kaleidata/web lint",
