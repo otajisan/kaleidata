@@ -34,32 +34,35 @@ fn split_sign(cell: &str) -> (bool, &str) {
     }
 }
 
-/// Value of an integer part, with optional thousands separators (`1,234`).
-/// Rejects leading zeros (`007`), which usually mean a code, not a number.
-/// Returns `None` past `u64::MAX`. Does not allocate.
-fn integer_value(part: &str) -> Option<u64> {
+/// True if `part` is an integer part: digits with optional thousands
+/// separators (`1,234`) and no leading zeros (`007` usually means a code, not a
+/// number). Does not limit the value.
+fn is_integer_part(part: &str) -> bool {
     let bytes = part.as_bytes();
     if bytes.is_empty() || (bytes.len() > 1 && bytes.first() == Some(&b'0')) {
-        return None;
+        return false;
     }
     if part.contains(',') {
         let mut groups = part.split(',');
-        let first = groups.next()?;
+        let first = groups.next().unwrap_or_default();
         if first.is_empty() || first.len() > 3 || groups.any(|group| group.len() != 3) {
-            return None;
+            return false;
         }
     }
-    let mut value: u64 = 0;
-    for byte in bytes {
-        match byte {
-            b'0'..=b'9' => {
-                value = value.checked_mul(10)?.checked_add(u64::from(byte - b'0'))?;
-            }
-            b',' => {}
-            _ => return None,
-        }
+    bytes.iter().all(|b| b.is_ascii_digit() || *b == b',')
+}
+
+/// Value of an integer part (see [`is_integer_part`]), or `None` past
+/// `u64::MAX`. Does not allocate.
+fn integer_value(part: &str) -> Option<u64> {
+    if !is_integer_part(part) {
+        return None;
     }
-    Some(value)
+    part.bytes()
+        .filter(u8::is_ascii_digit)
+        .try_fold(0u64, |value, digit| {
+            value.checked_mul(10)?.checked_add(u64::from(digit - b'0'))
+        })
 }
 
 /// Whole numbers within ±2^53, such as `42`, `-7` or `1,234`.
@@ -88,7 +91,7 @@ pub(super) fn parse_float(cell: &str) -> Option<f64> {
     let integer_ok = if integer.is_empty() {
         fraction.is_some_and(|f| !f.is_empty())
     } else {
-        integer_value(integer).is_some()
+        is_integer_part(integer)
     };
     if !integer_ok {
         return None;
@@ -272,6 +275,13 @@ mod tests {
         assert_eq!(parse_float("1,234.5"), Some(1234.5));
         assert_eq!(parse_float("0.25"), Some(0.25));
         assert_eq!(parse_float("12"), Some(12.0));
+        assert_eq!(parse_float("+1.5"), Some(1.5));
+        assert_eq!(parse_float("-1,234.5"), Some(-1234.5));
+        assert_eq!(parse_float("1,234e2"), Some(123_400.0));
+        assert_eq!(parse_float("1e+5"), Some(100_000.0));
+        assert_eq!(parse_float("5."), Some(5.0));
+        assert_eq!(parse_float("+.5"), Some(0.5));
+        assert_eq!(parse_float("100000000000000000000.5"), Some(1e20));
         for no in [
             "",
             ".",
