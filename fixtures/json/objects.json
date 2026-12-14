@@ -1,0 +1,6 @@
+[
+  { "region": "North", "units": 12, "price": 1.5, "active": true, "date": "2024-01-03" },
+  { "region": "South", "units": 7, "price": 0.25, "active": false, "date": "2024-01-04" },
+  { "region": "East", "units": 30, "active": null, "date": "2024-01-05", "note": "late" },
+  { "region": "West!", "units": 3, "price": 1.5, "active": true, "date": "2024-01-06" }
+]

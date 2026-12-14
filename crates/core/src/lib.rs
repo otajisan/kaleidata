@@ -20,7 +20,7 @@ pub mod text;
 
 pub use encoding::{DetectedEncoding, TextEncoding, detect_encoding};
 pub use error::{Error, Result};
-pub use read::{Delimited, DelimitedOptions, Delimiter, RawTable, read_delimited};
+pub use read::{Delimited, DelimitedOptions, Delimiter, RawTable, read_delimited, read_json};
 pub use rule::{Binding, ChartRule, Unrepresentable};
 pub use schema::{ColumnProfile, DataType, MeasureType, Schema};
 pub use spec::{Aggregate, Channel, ChartData, ChartKind, ChartSpec, Encoding, SPEC_VERSION};

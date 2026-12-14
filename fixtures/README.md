@@ -15,3 +15,7 @@
 | `encoding/utf8_bom.csv` | UTF-8（BOM つき） |
 | `encoding/shift_jis.csv` | Shift_JIS（CP932。半角カナ・機種依存文字・2 バイト目が `\` の文字を含む）、CRLF |
 | `encoding/utf16le.tsv` | UTF-16LE（BOM つき）のタブ区切り。Excel の「Unicode テキスト」と同じ形式 |
+| `json/objects.json` | オブジェクトの配列。キーの欠け・`null`・エスケープを含む |
+| `json/arrays.json` | 配列の配列（1 行目がヘッダー） |
+| `json/scalars.json` | 数値の配列 |
+| `json/mixed_cells.json` | 2^53 を超える整数、セルの中の配列・オブジェクト、日本語のキー |

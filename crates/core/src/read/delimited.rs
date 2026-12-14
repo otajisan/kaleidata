@@ -2,9 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{MAX_COLUMNS, RawTable, column_names};
+use super::header::guess_header;
+use super::{Builder, RawTable, check_column_count};
 use crate::error::{Error, Result};
-use crate::text::TextColumn;
 
 /// Number of leading records used to guess the delimiter and the header.
 const SNIFF_RECORDS: usize = 100;
@@ -83,21 +83,20 @@ pub fn read_delimited(input: &str, options: &DelimitedOptions) -> Result<Delimit
     let delimiter = options.delimiter.unwrap_or_else(|| guess_delimiter(input));
     let has_header = match options.has_header {
         Some(has_header) => has_header,
-        None => guess_header(&sample(input, delimiter)),
+        None => {
+            let sample = sample(input, delimiter);
+            let rows: Vec<Vec<Option<&str>>> = sample
+                .iter()
+                .map(|record| record.iter().map(Some).collect())
+                .collect();
+            guess_header(&rows)
+        }
     };
-
-    // A dense table needs at least one input byte per cell (a delimiter or a
-    // line break). Ragged records can create missing cells without input
-    // bytes, so cap the total to keep memory proportional to the input. Each
-    // cell costs about 9 bytes of bookkeeping, so the factor stays small; the
-    // caller limits the input size itself.
-    let cell_limit = input.len().saturating_mul(2).saturating_add(1024);
 
     let mut reader = reader(input, delimiter);
     let mut record = csv::StringRecord::new();
     let mut header: Option<csv::StringRecord> = None;
-    let mut columns: Vec<TextColumn> = Vec::new();
-    let mut rows = 0usize;
+    let mut builder = Builder::new(input.len());
     let mut seen_record = false;
     loop {
         match reader.read_record(&mut record) {
@@ -115,49 +114,20 @@ pub fn read_delimited(input: &str, options: &DelimitedOptions) -> Result<Delimit
             header = Some(record.clone());
             continue;
         }
-        let width = columns.len().max(record.len());
-        // Check before growing: widening backfills every earlier row.
-        if rows.saturating_add(1).saturating_mul(width) > cell_limit {
-            return Err(Error::TooManyCells { limit: cell_limit });
-        }
-        if record.len() > columns.len() {
-            check_column_count(record.len())?;
-            columns.resize_with(record.len(), || TextColumn::missing(rows));
-        }
-        for (index, column) in columns.iter_mut().enumerate() {
-            column.push(record.get(index));
-        }
-        rows += 1;
+        builder.push_row(record.len(), |index| record.get(index))?;
     }
     if !seen_record {
         return Err(Error::EmptyInput);
     }
 
     let header_len = header.as_ref().map_or(0, csv::StringRecord::len);
-    if header_len > columns.len() {
-        if rows.saturating_mul(header_len) > cell_limit {
-            return Err(Error::TooManyCells { limit: cell_limit });
-        }
-        columns.resize_with(header_len, || TextColumn::missing(rows));
-    }
-    let names = column_names(header.iter().flatten(), columns.len());
+    let table = builder.finish(header.iter().flatten(), header_len)?;
 
     Ok(Delimited {
-        table: RawTable {
-            names,
-            columns,
-            row_count: rows,
-        },
+        table,
         delimiter,
         has_header,
     })
-}
-
-fn check_column_count(count: usize) -> Result<()> {
-    if count > MAX_COLUMNS {
-        return Err(Error::TooManyColumns { limit: MAX_COLUMNS });
-    }
-    Ok(())
 }
 
 fn reader(input: &str, delimiter: Delimiter) -> csv::Reader<&[u8]> {
@@ -210,74 +180,9 @@ fn mode(values: impl Iterator<Item = usize>) -> Option<(usize, usize)> {
         .max_by_key(|&(value, count)| (count, value))
 }
 
-/// Guesses whether the first record is a header.
-///
-/// A column whose other values are all numeric votes "header" if its first
-/// cell is text, and "no header" if its first cell is numeric. Without such
-/// columns (all text), the first record is a header if its cells are all
-/// non-empty, non-numeric and distinct.
-fn guess_header(sample: &[csv::StringRecord]) -> bool {
-    let Some((first, rest)) = sample.split_first() else {
-        return false;
-    };
-    let mut votes = 0i32;
-    let mut decided = false;
-    for (index, head) in first.iter().map(str::trim).enumerate() {
-        let mut values = rest
-            .iter()
-            .filter_map(|record| record.get(index))
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .peekable();
-        if values.peek().is_none() || !values.all(looks_numeric) {
-            continue;
-        }
-        decided = true;
-        if looks_numeric(head) {
-            votes -= 1;
-        } else if !head.is_empty() {
-            votes += 1;
-        }
-    }
-    if decided {
-        return votes > 0;
-    }
-    let mut seen = std::collections::HashSet::new();
-    first
-        .iter()
-        .map(str::trim)
-        .all(|head| !head.is_empty() && !looks_numeric(head) && seen.insert(head))
-}
-
-/// True for plain decimal numbers such as `12`, `-3.5`, `1e3` or `1,234`.
-/// Words that `f64` parses (`inf`, `NaN`) do not count.
-fn looks_numeric(text: &str) -> bool {
-    let text = text.trim();
-    if !text.bytes().any(|b| b.is_ascii_digit()) {
-        return false;
-    }
-    if !text
-        .bytes()
-        .all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'-' | b'+' | b'e' | b'E' | b','))
-    {
-        return false;
-    }
-    text.replace(',', "").parse::<f64>().is_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn numeric_detection() {
-        for yes in ["0", "-1.5", "+2", "1e3", "1,234", " 7 "] {
-            assert!(looks_numeric(yes), "{yes}");
-        }
-        for no in ["", "abc", "inf", "NaN", "1-2-3", "2024-01-01", "１２"] {
-            assert!(!looks_numeric(no), "{no}");
-        }
-    }
 
     #[test]
     fn mode_prefers_higher_count_then_larger_value() {
