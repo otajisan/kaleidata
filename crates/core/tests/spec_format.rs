@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 
 use kaleidata_core::{
     Aggregate, Binding, Channel, ChartData, ChartKind, ChartRule, ChartSpec, Column, ColumnProfile,
-    DataType, Encoding, Error, MeasureType, SPEC_VERSION, Schema, Table, Unrepresentable, Value,
+    DataType, Encoding, Error, MeasureType, SPEC_VERSION, Schema, Table, TextColumn,
+    Unrepresentable, Value,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -206,7 +207,7 @@ fn debug_output_never_contains_user_data() {
             row_count: 1,
             columns: vec![profile.clone()],
         },
-        columns: vec![Column::Text(vec![Some(secret.into())])],
+        columns: vec![Column::Text(TextColumn::from_iter([Some(secret)]))],
     };
     let mut spec = sample_spec();
     spec.data.fields[0] = secret.into();
@@ -216,7 +217,7 @@ fn debug_output_never_contains_user_data() {
         Column::Integer(vec![Some(42_125)]),
         Column::Float(vec![Some(42.125)]),
         Column::Boolean(vec![Some(true)]),
-        Column::Text(vec![Some(secret.into())]),
+        Column::Text(TextColumn::from_iter([Some(secret)])),
     ];
     let values = [
         Value::Number(42.125),

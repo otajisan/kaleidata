@@ -64,6 +64,16 @@ impl TextColumn {
     }
 }
 
+impl<'a> FromIterator<Option<&'a str>> for TextColumn {
+    fn from_iter<I: IntoIterator<Item = Option<&'a str>>>(iter: I) -> Self {
+        let mut column = TextColumn::new();
+        for value in iter {
+            column.push(value);
+        }
+        column
+    }
+}
+
 // Hand-written so that cell values never appear in debug output (ADR-0001).
 impl std::fmt::Debug for TextColumn {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

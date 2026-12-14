@@ -11,6 +11,7 @@
 
 mod encoding;
 mod error;
+pub mod infer;
 pub mod read;
 pub mod rule;
 pub mod schema;
@@ -20,6 +21,7 @@ pub mod text;
 
 pub use encoding::{DetectedEncoding, TextEncoding, detect_encoding};
 pub use error::{Error, Result};
+pub use infer::{TYPE_THRESHOLD, infer};
 pub use read::{Delimited, DelimitedOptions, Delimiter, RawTable, read_delimited, read_json};
 pub use rule::{Binding, ChartRule, Unrepresentable};
 pub use schema::{ColumnProfile, DataType, MeasureType, Schema};
