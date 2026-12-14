@@ -1,6 +1,8 @@
 //! Parsing single cells into typed values. Every function takes a trimmed
 //! cell and returns `None` if it does not fit.
 
+use crate::date::days_from_civil;
+
 /// Largest integer that a JSON / JavaScript number represents exactly (2^53).
 const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_992;
 
@@ -118,21 +120,6 @@ pub(super) fn parse_float(cell: &str) -> Option<f64> {
         cell.parse().ok()?
     };
     value.is_finite().then_some(value)
-}
-
-/// Days since 1970-01-01 for a proleptic Gregorian date (Howard Hinnant's
-/// `days_from_civil`).
-fn days_from_civil(year: i32, month: u32, day: u32) -> i32 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year.rem_euclid(400);
-    // month and day are validated (1..=12, 1..=31), so these fit in i32.
-    let month = i32::try_from(month).unwrap_or(1);
-    let day = i32::try_from(day).unwrap_or(1);
-    let shifted_month = if month > 2 { month - 3 } else { month + 9 };
-    let day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
 }
 
 fn is_leap(year: i32) -> bool {
