@@ -27,3 +27,4 @@ kaleidata の設計判断を記録する場所です。ライブラリの選定�
 | [0002](0002-wasm-build-tool.md) | WASM のビルドに wasm-bindgen-cli を直接使う | Accepted |
 | [0003](0003-rendering-library.md) | 描画ライブラリに Apache ECharts を使い、アダプター経由でだけ呼ぶ | Accepted |
 | [0004](0004-chartspec-and-chartrule.md) | ChartSpec の形式と ChartRule trait | Accepted |
+| [0005](0005-table-representation.md) | Table は arrow-rs を使わず、独自の列指向で持つ | Accepted |

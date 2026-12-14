@@ -82,7 +82,7 @@ kaleidata/
 
 | 領域 | 採用 | 備考 |
 |---|---|---|
-| コア | Rust（stable。版は `rust-toolchain.toml` で固定し、上げるときは同じ PR で `rust-version` も更新する）、`csv`、`serde` / `serde_json`、`arrow-rs` | Polars は WASM のサイズが大きいので、使うならネイティブ版だけ |
+| コア | Rust（stable。版は `rust-toolchain.toml` で固定し、上げるときは同じ PR で `rust-version` も更新する）、`csv`、`serde` / `serde_json` | `arrow-rs` と Polars は WASM のサイズが大きいので、コアでは使わない。使うならネイティブ版（CLI・サーバーワーカー）だけ（ADR-0005） |
 | WASM | `wasm-bindgen`、ターゲット `wasm32-unknown-unknown` | ビルドツール（wasm-pack か wasm-bindgen-cli）は M0 で決めて ADR に残す |
 | Worker | Web Worker ＋ Comlink | |
 | フロント | SvelteKit（adapter-static）、TypeScript（strict）、Vite | |
@@ -126,7 +126,7 @@ CI（`.github/workflows/ci.yml`）は、`wasm` ジョブでバインディング
 - `kaleidata-core` では `unwrap` / `expect` / `panic!` を使わない（テストは可）。エラーは `thiserror` で型を定義する。
 - WASM 境界をまたぐ型は `serde` でシリアライズできるようにし、境界の API は小さく保つ。
 - ユーザーのデータ（値・列名）を持つ型は `Debug` を derive せず、中身を出さない実装を手書きする。外から受け取った `ChartSpec` は `validate()` を通してから使う（ADR-0004）。
-- 大きなデータのコピーを避ける。列指向（Arrow）で持ち、行ごとのアロケーションを増やさない。
+- 大きなデータのコピーを避ける。列指向で持ち（文字列の列は連続したバッファとオフセット。ADR-0005）、行ごとのアロケーションを増やさない。
 - 公開 API には doc コメントを書く。
 
 ### TypeScript / Svelte
