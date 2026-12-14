@@ -73,12 +73,23 @@ fn shift_jis_with_a_stray_byte_stays_shift_jis() {
 }
 
 #[test]
-fn utf8_cut_off_mid_character_stays_clean() {
-    let bytes = "関東".as_bytes();
+fn shift_jis_ending_with_one_half_width_katakana() {
+    // 0xDD ("ﾝ") is also a UTF-8 lead byte; at the end it must not pass as a
+    // cut-off UTF-8 character.
     assert_eq!(
-        detect_encoding(&bytes[..bytes.len() - 1]),
-        clean(TextEncoding::Utf8, 0)
+        detect_encoding(b"a,b\n1,\xDD"),
+        clean(TextEncoding::ShiftJis, 0)
     );
+}
+
+#[test]
+fn malformed_utf16_is_reported() {
+    let odd = detect_encoding(&[0xFF, 0xFE, 0x41]);
+    assert_eq!(odd.encoding, TextEncoding::Utf16Le);
+    assert!(odd.has_invalid_bytes);
+    let unpaired = detect_encoding(&[0xFE, 0xFF, 0xD8, 0x00, 0x00, 0x41]);
+    assert_eq!(unpaired.encoding, TextEncoding::Utf16Be);
+    assert!(unpaired.has_invalid_bytes);
 }
 
 #[test]
