@@ -26,7 +26,19 @@ JSON / CSV / TSV などのデータをブラウザにドラッグ&ドロップ�
 
 ## 開発
 
-開発の前提と規約は [CLAUDE.md](CLAUDE.md) にまとめています。セットアップの手順は M0 の作業に合わせてここに追記します。
+開発の前提と規約は [CLAUDE.md](CLAUDE.md) にまとめています。
+
+必要なもの: Node.js 24 以上、pnpm（版は `package.json` の `packageManager` で固定）
+
+```bash
+pnpm install
+pnpm dev          # 開発サーバー（apps/web）
+pnpm lint         # Prettier + ESLint
+pnpm typecheck    # svelte-check
+pnpm test         # Vitest
+pnpm test:e2e     # Playwright（初回は pnpm --filter @kaleidata/web exec playwright install chromium）
+pnpm build        # 静的ファイルを apps/web/build に出力
+```
 
 ## ライセンス
 
