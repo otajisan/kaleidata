@@ -184,6 +184,40 @@ fn ragged_input_cannot_blow_up_memory() {
 }
 
 #[test]
+fn late_wide_record_is_rejected_before_backfilling() {
+    // Many one-field records, then one wide record.
+    let mut input = "x\n".repeat(10_000);
+    input.push_str(&",".repeat(10_000));
+    let result = read_delimited(
+        &input,
+        &DelimitedOptions {
+            delimiter: Some(Delimiter::Comma),
+            has_header: Some(false),
+        },
+    );
+    assert!(
+        matches!(result, Err(Error::TooManyCells { .. })),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn wide_header_without_rows_is_rejected() {
+    let wide = ",".repeat(kaleidata_core::read::MAX_COLUMNS);
+    let result = read_delimited(
+        &wide,
+        &DelimitedOptions {
+            delimiter: Some(Delimiter::Comma),
+            has_header: Some(true),
+        },
+    );
+    assert!(
+        matches!(result, Err(Error::TooManyColumns { .. })),
+        "{result:?}"
+    );
+}
+
+#[test]
 fn errors_and_debug_output_have_no_user_data() {
     let result = guess("secret_name,value\nsecret_value,1\n");
     let debug = format!("{result:?}");

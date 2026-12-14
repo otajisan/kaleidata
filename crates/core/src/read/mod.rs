@@ -6,7 +6,7 @@ mod delimited;
 
 pub use delimited::{Delimited, DelimitedOptions, Delimiter, read_delimited};
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::text::TextColumn;
 
@@ -57,6 +57,8 @@ impl std::fmt::Debug for RawTable {
 fn column_names<'a>(header: impl IntoIterator<Item = &'a str>, count: usize) -> Vec<String> {
     let mut header = header.into_iter();
     let mut seen = HashSet::with_capacity(count);
+    // Next suffix to try per base name, so that many duplicates stay linear.
+    let mut next_suffix: HashMap<String, usize> = HashMap::new();
     let mut names = Vec::with_capacity(count);
     for position in 1..=count {
         let base = match header.next().map(str::trim) {
@@ -64,10 +66,15 @@ fn column_names<'a>(header: impl IntoIterator<Item = &'a str>, count: usize) -> 
             _ => format!("column_{position}"),
         };
         let mut name = base.clone();
-        let mut suffix = 2;
-        while seen.contains(&name) {
-            name = format!("{base}_{suffix}");
-            suffix += 1;
+        if seen.contains(&name) {
+            let suffix = next_suffix.entry(base.clone()).or_insert(2);
+            loop {
+                name = format!("{base}_{suffix}");
+                *suffix += 1;
+                if !seen.contains(&name) {
+                    break;
+                }
+            }
         }
         seen.insert(name.clone());
         names.push(name);
@@ -86,6 +93,12 @@ mod tests {
             names,
             vec!["a", "column_2", "a_2", "a_2_2", "b", "column_6"]
         );
+    }
+
+    #[test]
+    fn many_duplicates_are_numbered_in_order() {
+        let names = column_names(std::iter::repeat_n("a", 5), 5);
+        assert_eq!(names, vec!["a", "a_2", "a_3", "a_4", "a_5"]);
     }
 
     #[test]

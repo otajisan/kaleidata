@@ -88,8 +88,10 @@ pub fn read_delimited(input: &str, options: &DelimitedOptions) -> Result<Delimit
 
     // A dense table needs at least one input byte per cell (a delimiter or a
     // line break). Ragged records can create missing cells without input
-    // bytes, so cap the total to keep memory proportional to the input.
-    let cell_limit = input.len().saturating_mul(4).saturating_add(1024);
+    // bytes, so cap the total to keep memory proportional to the input. Each
+    // cell costs about 9 bytes of bookkeeping, so the factor stays small; the
+    // caller limits the input size itself.
+    let cell_limit = input.len().saturating_mul(2).saturating_add(1024);
 
     let mut reader = reader(input, delimiter);
     let mut record = csv::StringRecord::new();
@@ -113,12 +115,14 @@ pub fn read_delimited(input: &str, options: &DelimitedOptions) -> Result<Delimit
             header = Some(record.clone());
             continue;
         }
+        let width = columns.len().max(record.len());
+        // Check before growing: widening backfills every earlier row.
+        if rows.saturating_add(1).saturating_mul(width) > cell_limit {
+            return Err(Error::TooManyCells { limit: cell_limit });
+        }
         if record.len() > columns.len() {
             check_column_count(record.len())?;
             columns.resize_with(record.len(), || TextColumn::missing(rows));
-        }
-        if rows.saturating_add(1).saturating_mul(columns.len()) > cell_limit {
-            return Err(Error::TooManyCells { limit: cell_limit });
         }
         for (index, column) in columns.iter_mut().enumerate() {
             column.push(record.get(index));
