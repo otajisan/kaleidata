@@ -15,7 +15,10 @@ import { sveltekit } from '@sveltejs/kit/vite';
 export const WORKER_CSP = [
 	"default-src 'none'",
 	"script-src 'self' 'wasm-unsafe-eval'",
-	"connect-src 'self'"
+	"connect-src 'self'",
+	// Nested workers would not get this header, so forbid them.
+	"worker-src 'none'",
+	"base-uri 'none'"
 ].join('; ');
 
 /** Returns true for requests that load a Web Worker script. */

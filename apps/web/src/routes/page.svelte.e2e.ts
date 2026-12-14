@@ -56,4 +56,5 @@ test('serves the worker script with a CSP header', async ({ page }) => {
 	const csp = (await res.allHeaders())['content-security-policy'] ?? '';
 	expect(csp).toContain("connect-src 'self'");
 	expect(csp).toContain("default-src 'none'");
+	expect(csp).toContain("worker-src 'none'");
 });
