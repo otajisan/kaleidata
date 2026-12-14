@@ -9,6 +9,8 @@ export default defineConfig({
 	webServer: {
 		command: 'pnpm build && pnpm preview --strictPort',
 		port: 4173,
+		// The command includes a production build, which can be slow on cold CI runners.
+		timeout: 120_000,
 		reuseExistingServer: !process.env.CI
 	}
 });

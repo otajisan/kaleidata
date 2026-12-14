@@ -10,13 +10,16 @@ permissions:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Keep every run on main so that each merged commit has a result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
 
-# The job ids lint / typecheck / test / browser are the required status checks
-# of the main branch ruleset. Do not rename them.
+# The job ids wasm / lint / typecheck / test / browser are the required status
+# checks of the main branch ruleset. Do not rename them. `wasm` must be
+# required too: when it fails, the other jobs are skipped, and a skipped check
+# counts as passing.
 jobs:
   wasm:
     runs-on: ubuntu-latest
@@ -38,18 +41,34 @@ jobs:
         id: bindgen
         run: |
           version="$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3; exit }' Cargo.lock)"
+          # The value comes from the PR; accept only a plain version number.
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Unexpected wasm-bindgen version in Cargo.lock"
+            exit 1
+          fi
           echo "version=$version" >>"$GITHUB_OUTPUT"
 
-      - name: Cache wasm-bindgen-cli
+      - name: Restore wasm-bindgen-cli
         id: bindgen-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/bin/wasm-bindgen
           key: wasm-bindgen-cli-${{ runner.os }}-${{ steps.bindgen.outputs.version }}
 
       - name: Install wasm-bindgen-cli
         if: steps.bindgen-cache.outputs.cache-hit != 'true'
-        run: cargo install wasm-bindgen-cli --version "${{ steps.bindgen.outputs.version }}" --locked
+        env:
+          BINDGEN_VERSION: ${{ steps.bindgen.outputs.version }}
+        run: cargo install wasm-bindgen-cli --version "$BINDGEN_VERSION" --locked
+
+      # Save right after installing, before any repository script runs, so that
+      # a script cannot tamper with the cached binary.
+      - name: Save wasm-bindgen-cli
+        if: steps.bindgen-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-cli-${{ runner.os }}-${{ steps.bindgen.outputs.version }}
 
       - name: Build WASM bindings
         run: bash scripts/build-wasm.sh
@@ -59,7 +78,8 @@ jobs:
           name: wasm-bindings
           path: apps/web/generated/
           if-no-files-found: error
-          retention-days: 1
+          # Long enough to re-run failed jobs later without rebuilding.
+          retention-days: 7
 
   lint:
     needs: wasm
