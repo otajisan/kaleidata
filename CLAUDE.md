@@ -130,6 +130,53 @@ PR を出す前に、Rust と Web の lint・テストがすべて通ること�
 - パーサーと型推定には `proptest` を使い、壊れた入力でもパニックしないことを確かめる。
 - テストデータは `fixtures/` の合成データだけを使う。
 
+## 操作アカウント
+
+このリポジトリのコミット、PR、Issue はすべて `otajisan` 名義にする。他の人間のアカウント名やメールアドレスを、コミット履歴、PR、Issue、リポジトリ内のファイルに書かない。手元の絶対パス（ホームディレクトリ名を含む）も書かない。
+
+`gh auth switch` は他のリポジトリにも影響するので使わない。
+
+### Claude Code
+
+`.claude/settings.json` の SessionStart フックが、セッションの `GH_TOKEN` を `otajisan` のトークンに設定する。
+
+作業前に `gh api user --jq .login` の結果が `otajisan` であることを確認する。別のアカウントが表示されたら、`gh` と `git push` を実行せず、原因を解消する。
+
+### 手元のターミナル
+
+`git push` はリポジトリの credential helper が `otajisan` を使う。`gh` は次のようにアカウントを指定して実行する。
+
+```sh
+GH_TOKEN="$(gh auth token --user otajisan)" gh pr create
+```
+
+### IDE
+
+GitHub 連携の既定アカウントを `otajisan` にしてから、PR の作成やレビューを行う。
+
+### clone し直したとき
+
+Git のローカル設定はリポジトリに含まれないので、もう一度設定する。`gh` のパスは環境に合わせる。
+
+```sh
+git config --local user.name otajisan
+git config --local user.email mtaji@morningcode.io
+git config --local user.useConfigOnly true
+git config --local --replace-all credential.https://github.com.helper ''
+git config --local --add credential.https://github.com.helper '!f() { test "$1" = get || exit 0; token="$(/opt/homebrew/bin/gh auth token --user otajisan)" || exit 1; echo username=otajisan; echo "password=$token"; }; f'
+```
+
+このリポジトリは SHA-256 形式なので、`git init` し直す場合は `--object-format=sha256` を付ける。
+
+### CI
+
+`.github/workflows/identity.yml` が PR ごとに次の内容を確認する。
+
+- PR の作成者とコミットの author / committer が許可リストにあること
+- PR のタイトルと本文、コミットのメッセージと名義に、Actions シークレット `FORBIDDEN_IDENTITIES` の文字列が含まれないこと
+
+禁止語はリポジトリに書かず、シークレットにだけ登録する。
+
 ## 作業の進め方
 
 - 作業は GitHub のマイルストーンと Issue に沿って進める。1 つの PR は 1 つの Issue を目安に小さくする。
