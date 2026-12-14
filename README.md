@@ -28,10 +28,19 @@ JSON / CSV / TSV などのデータをブラウザにドラッグ&ドロップ�
 
 開発の前提と規約は [CLAUDE.md](CLAUDE.md) にまとめています。
 
-必要なもの: Node.js 24 以上、pnpm（版は `package.json` の `packageManager` で固定）
+必要なもの:
+
+- Node.js 24 以上、pnpm（版は `package.json` の `packageManager` で固定）
+- Rust（rustup。版は `rust-toolchain.toml` で固定）
+- wasm-bindgen-cli（版は `Cargo.lock` の wasm-bindgen と同じにする。[ADR-0002](docs/adr/0002-wasm-build-tool.md)）
+
+```bash
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+```
 
 ```bash
 pnpm install
+pnpm build:wasm   # Rust をビルドし、apps/web/generated/wasm にバインディングを出力
 pnpm dev          # 開発サーバー（apps/web）
 pnpm lint         # Prettier + ESLint
 pnpm typecheck    # svelte-check
