@@ -5,11 +5,14 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 out_dir="$root/apps/web/generated/wasm"
+# Honors CARGO_TARGET_DIR; a target-dir set in .cargo/config.toml is not supported.
+target_dir="${CARGO_TARGET_DIR:-$root/target}"
 profile="release"
-cargo_profile_flag=(--release)
+# Not an array: an empty array trips `set -u` on macOS's bash 3.2.
+profile_flag="--release"
 if [[ "${1:-}" == "--dev" ]]; then
   profile="debug"
-  cargo_profile_flag=()
+  profile_flag=""
 fi
 
 # wasm-bindgen-cli must match the wasm-bindgen crate version exactly.
@@ -37,13 +40,20 @@ if [[ "$actual" != "$expected" ]]; then
 fi
 
 cd "$root"
-cargo build --locked "${cargo_profile_flag[@]}" --target wasm32-unknown-unknown -p kaleidata-wasm
+# shellcheck disable=SC2086 # profile_flag is intentionally unquoted so that "" expands to nothing.
+cargo build --locked $profile_flag --target wasm32-unknown-unknown -p kaleidata-wasm
+
+wasm="$target_dir/wasm32-unknown-unknown/$profile/kaleidata_wasm.wasm"
+if [[ ! -f "$wasm" ]]; then
+  echo "Build output not found: $wasm" >&2
+  exit 1
+fi
 
 rm -rf "$out_dir"
 "$bindgen" \
   --target web \
   --out-dir "$out_dir" \
   --out-name kaleidata_wasm \
-  "$root/target/wasm32-unknown-unknown/$profile/kaleidata_wasm.wasm"
+  "$wasm"
 
 echo "Generated bindings in apps/web/generated/wasm ($profile)."
