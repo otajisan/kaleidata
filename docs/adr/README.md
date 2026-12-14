@@ -1,0 +1,26 @@
+# Architecture Decision Records
+
+kaleidata の設計判断を記録する場所です。ライブラリの選定、ChartSpec の形式の変更、設計原則に関わる変更は、ここに ADR を書いてから実装します。
+
+## 書き方
+
+1. [template.md](template.md) をコピーして `NNNN-<kebab-case-title>.md` を作る。番号は既存の最大の番号に 1 を足した 4 桁の数字にする
+2. ステータスを `Proposed` にして PR を出す。議論は PR で行う
+3. 合意したら `Accepted` にしてマージする
+
+## ステータス
+
+| ステータス | 意味 |
+|---|---|
+| Proposed | 提案中。PR で議論している |
+| Accepted | 採用済み。実装はこの内容に従う |
+| Superseded by NNNN | 後の ADR で置き換えた。本文は書き換えず、置き換えた ADR へのリンクを足す |
+| Deprecated | 廃止した。理由を追記する |
+
+採用済みの ADR の本文は書き換えない。判断を変えるときは新しい ADR を書き、古い ADR のステータスを `Superseded by NNNN` にする（誤字の修正やリンクの追加は可）。
+
+## 一覧
+
+| 番号 | タイトル | ステータス |
+|---|---|---|
+| [0001](0001-browser-only-processing.md) | データはブラウザの中だけで処理する | Accepted |
