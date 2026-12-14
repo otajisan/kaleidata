@@ -1,11 +1,11 @@
 //! In-memory table, stored by column.
 //!
-//! This is a minimal representation for M0. Whether to switch to Apache Arrow
-//! (`arrow-rs`) is decided in M1, after measuring the WASM size (ADR-0004).
+//! Columns are stored by type without Apache Arrow (ADR-0005).
 
 use serde::{Deserialize, Serialize};
 
 use crate::schema::Schema;
+use crate::text::TextColumn;
 
 /// A single cell value.
 ///
@@ -60,8 +60,13 @@ pub enum Column {
     Float(Vec<Option<f64>>),
     /// Booleans.
     Boolean(Vec<Option<bool>>),
-    /// Text.
-    Text(Vec<Option<String>>),
+    /// Calendar dates, as days since 1970-01-01.
+    Date(Vec<Option<i32>>),
+    /// Dates with time, as milliseconds since 1970-01-01T00:00:00 (UTC when
+    /// the input had an offset, otherwise the local time as written).
+    DateTime(Vec<Option<i64>>),
+    /// Text, stored contiguously (ADR-0005).
+    Text(TextColumn),
 }
 
 impl Column {
@@ -71,6 +76,8 @@ impl Column {
             Column::Integer(v) => v.len(),
             Column::Float(v) => v.len(),
             Column::Boolean(v) => v.len(),
+            Column::Date(v) => v.len(),
+            Column::DateTime(v) => v.len(),
             Column::Text(v) => v.len(),
         }
     }
@@ -87,6 +94,8 @@ impl std::fmt::Debug for Column {
             Column::Integer(_) => "Integer",
             Column::Float(_) => "Float",
             Column::Boolean(_) => "Boolean",
+            Column::Date(_) => "Date",
+            Column::DateTime(_) => "DateTime",
             Column::Text(_) => "Text",
         };
         write!(f, "{kind}(<{} values redacted>)", self.len())
