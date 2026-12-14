@@ -12,3 +12,6 @@
 | `csv/ragged.csv` | 行ごとに列数が違う。空行を含む。ヘッダーに空・重複の列名がある |
 | `csv/japanese.csv` | 日本語の列名と値（UTF-8、BOM つき） |
 | `csv/header_only.csv` | ヘッダーだけでデータ行がない |
+| `encoding/utf8_bom.csv` | UTF-8（BOM つき） |
+| `encoding/shift_jis.csv` | Shift_JIS（CP932。半角カナ・機種依存文字・2 バイト目が `\` の文字を含む）、CRLF |
+| `encoding/utf16le.tsv` | UTF-16LE（BOM つき）のタブ区切り。Excel の「Unicode テキスト」と同じ形式 |

@@ -9,6 +9,7 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+mod encoding;
 mod error;
 pub mod read;
 pub mod rule;
@@ -17,6 +18,7 @@ pub mod spec;
 pub mod table;
 pub mod text;
 
+pub use encoding::{DetectedEncoding, TextEncoding, detect_encoding};
 pub use error::{Error, Result};
 pub use read::{Delimited, DelimitedOptions, Delimiter, RawTable, read_delimited};
 pub use rule::{Binding, ChartRule, Unrepresentable};
