@@ -37,7 +37,7 @@
 - **列は番号で参照**: `encodings[].field` は `data.fields` の番号。名前は表示用で、ロジックでは使わない
 - **enum は snake_case の文字列**: `kind`、`channel`、`measure`、`aggregate`。Rust 側の `#[non_exhaustive]` は、Rust の API の互換のため（利用側の `match` が網羅を前提にしない）であり、JSON の前方互換は守らない（知らない値は Rust のデシリアライズではエラーになる）。JSON の前方互換は `spec_version` と、フロントが知らない `kind` を表示しないことで担保する
 - **値**: `null`・真偽値・有限の数値・文字列のいずれか。JSON には NaN と無限大がないため、コアは `Value::number` で `null` に置き換える。±2^53 を超える整数は数値では正確に表せないので文字列で持つ。日時は ISO 8601 の文字列で持つ
-- **不変条件の検証**: `fields` と `columns` の数が同じ、各列の長さが同じ、`encodings[].field` が範囲内、`spec_version` が一致、を `ChartSpec::validate()` で確認する。外から受け取った ChartSpec（WASM の境界やファイル）は、使う前に必ず通す
+- **不変条件の検証**: `fields` と `columns` の数が同じ、各列の長さが同じ、`encodings[].field` が範囲内、`spec_version` が一致、数値がすべて有限、を `ChartSpec::validate()` で確認する。外から受け取った ChartSpec（WASM の境界やファイル）は、使う前に必ず通す。同じチャネルの重複や、`measure` と実データの一致は検証しないので、アダプターはそれを前提にしない
 - **信頼しない文字列**: `fields` の列名と値の文字列は、ユーザーのデータそのもの。フロントはテキストとして描画し、HTML として組み立てない（ECharts の HTML の formatter などに連結しない）
 
 ### ChartRule

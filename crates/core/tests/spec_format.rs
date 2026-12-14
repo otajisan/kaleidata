@@ -163,6 +163,10 @@ fn validate_rejects_inconsistent_data() {
     ragged.data.columns[1].pop();
     assert!(matches!(ragged.validate(), Err(Error::InvalidSpec { .. })));
 
+    let mut nan = sample_spec();
+    nan.data.columns[1][0] = Value::Number(f64::NAN);
+    assert!(matches!(nan.validate(), Err(Error::InvalidSpec { .. })));
+
     let mut bad_field = sample_spec();
     bad_field.encodings[0].field = 99;
     assert!(matches!(
@@ -208,14 +212,29 @@ fn debug_output_never_contains_user_data() {
     spec.data.fields[0] = secret.into();
     spec.data.columns[0][0] = Value::Text(secret.into());
 
-    for text in [
+    let columns = [
+        Column::Integer(vec![Some(42_125)]),
+        Column::Float(vec![Some(42.125)]),
+        Column::Boolean(vec![Some(true)]),
+        Column::Text(vec![Some(secret.into())]),
+    ];
+    let values = [
+        Value::Number(42.125),
+        Value::Bool(true),
+        Value::Text(secret.into()),
+    ];
+
+    let mut outputs = vec![
         format!("{profile:?}"),
         format!("{table:?}"),
         format!("{spec:?}"),
-        format!("{:?}", Value::Number(42.125)),
-    ] {
-        assert!(!text.contains(secret), "leaked: {text}");
-        assert!(!text.contains("42.125"), "leaked: {text}");
+    ];
+    outputs.extend(columns.iter().map(|c| format!("{c:?}")));
+    outputs.extend(values.iter().map(|v| format!("{v:?}")));
+    for text in outputs {
+        for needle in [secret, "42.125", "42125", "true"] {
+            assert!(!text.contains(needle), "leaked {needle}: {text}");
+        }
     }
 }
 

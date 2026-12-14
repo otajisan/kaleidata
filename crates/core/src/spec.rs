@@ -123,6 +123,10 @@ impl ChartSpec {
     /// - `data.fields` and `data.columns` have the same number of entries
     /// - every column has the same length
     /// - every `encodings[].field` points into `data.fields`
+    /// - every number is finite (build them with `Value::number`)
+    ///
+    /// It does not check duplicate channels or whether `measure` matches the
+    /// data; adapters must not rely on those.
     pub fn validate(&self) -> Result<()> {
         if self.spec_version != SPEC_VERSION {
             return Err(Error::UnsupportedSpecVersion {
@@ -148,6 +152,17 @@ impl ChartSpec {
         {
             return Err(Error::InvalidSpec {
                 reason: "encoding refers to a missing field",
+            });
+        }
+        if self
+            .data
+            .columns
+            .iter()
+            .flatten()
+            .any(|v| matches!(v, Value::Number(n) if !n.is_finite()))
+        {
+            return Err(Error::InvalidSpec {
+                reason: "data contains a non-finite number",
             });
         }
         Ok(())
