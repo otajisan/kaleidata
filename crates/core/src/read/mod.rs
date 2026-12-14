@@ -1,13 +1,19 @@
 //! Reading input text into a [`RawTable`]: text cells, before type inference.
 //!
 //! Decoding bytes into text (character encodings) happens before this step.
+//! Every reader returns the same [`RawTable`], so type inference does not
+//! depend on the input format.
 
 mod delimited;
+mod header;
+mod json;
 
 pub use delimited::{Delimited, DelimitedOptions, Delimiter, read_delimited};
+pub use json::read_json;
 
 use std::collections::{HashMap, HashSet};
 
+use crate::error::{Error, Result};
 use crate::text::TextColumn;
 
 /// Maximum number of columns accepted from any input.
@@ -47,6 +53,91 @@ impl std::fmt::Debug for RawTable {
             self.columns.len(),
             self.row_count
         )
+    }
+}
+
+/// Fails if `count` columns exceed [`MAX_COLUMNS`].
+fn check_column_count(count: usize) -> Result<()> {
+    if count > MAX_COLUMNS {
+        return Err(Error::TooManyColumns { limit: MAX_COLUMNS });
+    }
+    Ok(())
+}
+
+/// Builds a [`RawTable`] row by row, widening it when a row has more cells.
+///
+/// A dense table needs at least one input byte per cell (a delimiter, a line
+/// break or JSON punctuation). Ragged rows can create missing cells without
+/// input bytes, so the total is capped to keep memory proportional to the
+/// input. Each cell costs about 9 bytes of bookkeeping, so the factor stays
+/// small; the caller limits the input size itself.
+struct Builder {
+    columns: Vec<TextColumn>,
+    rows: usize,
+    cell_limit: usize,
+}
+
+impl Builder {
+    fn new(input_len: usize) -> Self {
+        Self {
+            columns: Vec::new(),
+            rows: 0,
+            cell_limit: input_len.saturating_mul(2).saturating_add(1024),
+        }
+    }
+
+    /// Widens the table to `width` columns, backfilling earlier rows as missing.
+    fn widen(&mut self, width: usize) -> Result<()> {
+        if width <= self.columns.len() {
+            return Ok(());
+        }
+        check_column_count(width)?;
+        // Check before growing: widening backfills every earlier row.
+        if self.rows.saturating_mul(width) > self.cell_limit {
+            return Err(Error::TooManyCells {
+                limit: self.cell_limit,
+            });
+        }
+        let rows = self.rows;
+        self.columns
+            .resize_with(width, || TextColumn::missing(rows));
+        Ok(())
+    }
+
+    /// Appends a row of `len` cells; `cell(i)` returns cell `i` (`None` = missing).
+    fn push_row<'a>(&mut self, len: usize, cell: impl Fn(usize) -> Option<&'a str>) -> Result<()> {
+        let width = self.columns.len().max(len);
+        if self.rows.saturating_add(1).saturating_mul(width) > self.cell_limit {
+            return Err(Error::TooManyCells {
+                limit: self.cell_limit,
+            });
+        }
+        self.widen(width)?;
+        for (index, column) in self.columns.iter_mut().enumerate() {
+            column.push(if index < len { cell(index) } else { None });
+        }
+        self.rows += 1;
+        Ok(())
+    }
+
+    /// Number of columns so far.
+    fn width(&self) -> usize {
+        self.columns.len()
+    }
+
+    /// Finishes the table with at least `min_width` columns, named from `header`.
+    fn finish<'a>(
+        mut self,
+        header: impl IntoIterator<Item = &'a str>,
+        min_width: usize,
+    ) -> Result<RawTable> {
+        self.widen(min_width)?;
+        let names = column_names(header, self.columns.len());
+        Ok(RawTable {
+            names,
+            columns: self.columns,
+            row_count: self.rows,
+        })
     }
 }
 

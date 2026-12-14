@@ -28,6 +28,20 @@ pub enum Error {
         /// 1-based line number, or 0 if unknown.
         line: u64,
     },
+    /// The input is not valid JSON.
+    #[error("invalid JSON at line {line}, column {column}")]
+    InvalidJson {
+        /// 1-based line number, or 0 if unknown.
+        line: usize,
+        /// 1-based column number, or 0 if unknown.
+        column: usize,
+    },
+    /// The JSON is valid but its shape cannot be read as a table.
+    #[error("unsupported JSON: {reason}")]
+    UnsupportedJson {
+        /// Fixed description of the shape; never contains user data.
+        reason: &'static str,
+    },
     /// A `ChartSpec` uses a format version this crate does not understand.
     #[error("unsupported ChartSpec version {version}")]
     UnsupportedSpecVersion {
