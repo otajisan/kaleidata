@@ -1,0 +1,17 @@
+{
+	"name": "kaleidata",
+	"private": true,
+	"license": "MIT OR Apache-2.0",
+	"packageManager": "pnpm@10.33.0",
+	"engines": {
+		"node": ">=24"
+	},
+	"scripts": {
+		"dev": "pnpm --filter @kaleidata/web dev",
+		"build": "pnpm --filter @kaleidata/web build",
+		"lint": "pnpm --filter @kaleidata/web lint",
+		"typecheck": "pnpm --filter @kaleidata/web typecheck",
+		"test": "pnpm --filter @kaleidata/web test",
+		"test:e2e": "pnpm --filter @kaleidata/web test:e2e"
+	}
+}
