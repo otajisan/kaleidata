@@ -1,0 +1,7 @@
+id,comment,score
+1,"plain",10
+2,"has, comma",20
+3,"line one
+line two",30
+4,"say ""hi""",
+5,,50
