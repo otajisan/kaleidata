@@ -118,6 +118,8 @@ pnpm build               # WASM を release ビルドしてから、静的ファ
 
 PR を出す前に、Rust と Web の lint・テストがすべて通ることを確認する。
 
+CI（`.github/workflows/ci.yml`）は、`wasm` ジョブでバインディングを 1 回だけ作り、`lint` / `typecheck` / `test` / `browser` の各ジョブに渡す。`wasm` を含む 5 つのジョブ名と `identity` は `main` のルールセットの必須チェックなので、名前を変えない（`wasm` が失敗すると他のジョブは skipped になり、skipped は成功として扱われるため、`wasm` も必須にする）。
+
 ## コーディング規約
 
 ### Rust
