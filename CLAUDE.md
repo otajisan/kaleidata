@@ -1,0 +1,156 @@
+# CLAUDE.md — kaleidata
+
+このファイルは Claude Code がこのリポジトリで作業するときの前提です。ここに書いた原則・構成・コマンドが実態とずれたら、同じ PR でこのファイルも更新してください。
+
+## プロジェクト概要
+
+kaleidata は、JSON / CSV / TSV などのデータをブラウザにドラッグ&ドロップするだけで、そのデータで描けるグラフを網羅的に生成し、ギャラリーとして並べる OSS の可視化ツールです。ユーザーは並んだ候補から使えるものを目で選び、PNG / SVG / HTML / JSON で書き出します。
+
+- リポジトリ: https://github.com/otajisan/kaleidata
+- ロードマップ: GitHub のマイルストーン M0〜M5（下の「ロードマップ」に要約）
+
+## 設計原則（必ず守る）
+
+1. **データを預からない**: ユーザーのデータはブラウザ内（Rust/WASM、Web Worker 上）だけで処理する。データやその一部（列名・統計値・サンプル行を含む）をネットワークに送るコードを書かない。サーバーは静的ファイルを配るだけ。
+2. **表現できるものだけを見せる**: グラフの種類ごとに成立条件を判定し、成立しないもの・生成に失敗したものはギャラリーに出さない。理由はデバッグ用の一覧にだけ出す。
+3. **誰でも立てられる**: 静的ファイル一式、単一バイナリ、Docker のどれでもセルフホストできる状態を保つ。外部 SaaS への依存を増やさない。
+4. **規模で壊れない**: UI スレッドで重い処理をしない。大きなデータは集計・サンプリングしてから描画する。
+
+原則 1 に関わる具体的なルール:
+- ファイルの中身・列名・値を `console.log` やエラー報告に出さない（開発用のデバッグログも、マージ前に消す）。
+- テレメトリ・アクセス解析・外部フォントや CDN の読み込みを足さない。必要になったら ADR を書いて相談する。
+- Web アプリには CSP `connect-src 'self'` を設定し、テストで確認する。
+- 任意のサーバーワーカーモード（M5）でも、データはメモリ / tmpfs 上でだけ扱い、ディスクやログに残さない。既定はオフ。
+
+## アーキテクチャ
+
+```
+[ブラウザ]
+  UI (SvelteKit) ──postMessage(Comlink)──▶ Web Worker
+                                             └ kaleidata_wasm (Rust → WASM)
+                                                読み込み → 型推定 → 候補の列挙と判定 → 集計 → ChartSpec[]
+  ギャラリー ◀── ChartSpec ── 描画アダプター (ECharts)
+  書き出し: PNG / SVG / HTML / JSON
+[サーバー] 静的ファイルの配信のみ
+```
+
+- **Rust のコアは描画ライブラリを知らない。** コアの出力は中間表現 `ChartSpec`（JSON にシリアライズできる、ライブラリ非依存のグラフ定義）まで。ECharts の option への変換はフロント側のアダプターが行う。これで描画ライブラリの差し替えや、CLI・サーバーワーカーでのコアの再利用ができる。
+- **コアは I/O をしない。** `kaleidata-core` はバイト列や文字列を受け取って結果を返す純粋なライブラリにする。ファイル・ネットワーク・時刻・乱数への直接アクセスは呼び出し側（wasm / cli / server）に置く（サンプリングの乱数はシードを引数で受け取る）。
+- **同じコアを 3 か所で使う**: ブラウザ（wasm）、CLI（ネイティブ）、サーバーワーカー（ネイティブ、M5）。
+
+### グラフの判定と生成
+
+グラフの種類ごとに、次のような trait を実装する（名前や細部は M0 の ADR で決める）:
+
+```rust
+pub trait ChartRule {
+    fn kind(&self) -> ChartKind;
+    /// スキーマ（列の型・カーディナリティ・欠損率など）から、成立しうる列の割り当てを列挙する
+    fn candidates(&self, schema: &Schema) -> Vec<Binding>;
+    /// 実データで ChartSpec を作る。表現できなければ理由つきで Err
+    fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable>;
+}
+```
+
+- 成立条件はコードに散らさず、種類ごとの rule に宣言的にまとめる（必要な列の型と数、カーディナリティの上限、欠損率の上限など）。
+- 新しいグラフの種類は「rule の追加 ＋ フロントのアダプター ＋ テスト」で完結させる。
+- 候補の並び順（見やすそうなものを上位に）はスコア関数で決め、rule とは分ける。
+
+## ディレクトリ構成（M0 で作る予定）
+
+```
+kaleidata/
+├─ Cargo.toml              # Cargo workspace
+├─ crates/
+│  ├─ core/                # kaleidata-core: 読み込み・型推定・判定・集計・ChartSpec（I/O なし）
+│  ├─ wasm/                # kaleidata-wasm: wasm-bindgen のバインディング
+│  └─ cli/                 # kaleidata-cli: ネイティブ CLI（M5 で本格化）
+├─ apps/
+│  └─ web/                 # SvelteKit (adapter-static) + TypeScript
+├─ fixtures/               # テスト用サンプルデータ（業務データ・個人情報は入れない。合成データのみ）
+├─ docs/
+│  └─ adr/                 # Architecture Decision Records（0001-xxx.md）
+├─ package.json            # pnpm workspace
+└─ CLAUDE.md
+```
+
+## 技術スタック
+
+| 領域 | 採用 | 備考 |
+|---|---|---|
+| コア | Rust（stable）、`csv`、`serde` / `serde_json`、`arrow-rs` | Polars は WASM のサイズが大きいので、使うならネイティブ版だけ |
+| WASM | `wasm-bindgen`、ターゲット `wasm32-unknown-unknown` | ビルドツール（wasm-pack か wasm-bindgen-cli）は M0 で決めて ADR に残す |
+| Worker | Web Worker ＋ Comlink | |
+| フロント | SvelteKit（adapter-static）、TypeScript（strict）、Vite | |
+| 描画 | Apache ECharts | アダプター経由で使う。直接コアに依存させない |
+| パッケージ管理 | pnpm（workspace） | Node は LTS |
+| テスト | `cargo test`、`proptest`、Vitest、Playwright | |
+| CI | GitHub Actions | |
+| ライセンス | MIT OR Apache-2.0 | M0 で LICENSE-MIT / LICENSE-APACHE を置く |
+
+## コマンド
+
+M0 で実際のコマンドが決まったら、この節を書き換えること。想定は次のとおり:
+
+```bash
+# Rust
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+
+# WASM のビルド（apps/web から使える場所に出力）
+pnpm build:wasm
+
+# Web
+pnpm install
+pnpm dev          # 開発サーバー
+pnpm lint
+pnpm test         # Vitest
+pnpm test:e2e     # Playwright
+pnpm build        # 静的ファイルを出力
+```
+
+PR を出す前に、Rust と Web の lint・テストがすべて通ることを確認する。
+
+## コーディング規約
+
+### Rust
+- `kaleidata-core` では `unwrap` / `expect` / `panic!` を使わない（テストは可）。エラーは `thiserror` で型を定義する。
+- WASM 境界をまたぐ型は `serde` でシリアライズできるようにし、境界の API は小さく保つ。
+- 大きなデータのコピーを避ける。列指向（Arrow）で持ち、行ごとのアロケーションを増やさない。
+- 公開 API には doc コメントを書く。
+
+### TypeScript / Svelte
+- `strict: true`。`any` を使わない（やむを得ない場合は理由をコメントに書く）。
+- 重い処理は必ず Worker 側に置く。UI 側でデータ全体をループしない。
+- ギャラリーのカードは画面に入ったときだけ描画する（IntersectionObserver）。
+
+### テスト
+- 成立条件の判定には、境界値・欠損・1 列だけ・全列が文字列・空ファイル・巨大なカーディナリティのテストを書く。
+- パーサーと型推定には `proptest` を使い、壊れた入力でもパニックしないことを確かめる。
+- テストデータは `fixtures/` の合成データだけを使う。
+
+## 作業の進め方
+
+- 作業は GitHub のマイルストーンと Issue に沿って進める。1 つの PR は 1 つの Issue を目安に小さくする。
+- ブランチ名: `feat/…`、`fix/…`、`chore/…`、`docs/…`。
+- コミットメッセージは Conventional Commits（英語）。コードのコメントも英語。ADR・Issue・PR の説明は日本語でよい。
+- 設計判断（ライブラリの選定、ChartSpec の形式変更、原則に関わる変更）は `docs/adr/` に ADR を書いてから実装する。
+- 依存クレート・npm パッケージを追加するときは、WASM のサイズとライセンスへの影響を PR に書く。
+
+## ロードマップ（要約）
+
+詳細は GitHub のマイルストーンを参照。
+
+- **M0 基盤整備**: モノレポ、ライセンス、CI、ADR（ブラウザ完結・描画ライブラリ・ChartSpec の形式）。完了条件は、CI が通り `pnpm dev` で WASM を呼ぶ画面が開くこと。
+- **M1 MVP**: CSV / TSV / JSON の読み込み、区切り文字・文字コード（UTF-8 / Shift_JIS）・ヘッダーの自動判定、型推定、基本 6 種（テーブル・棒・折れ線・散布図・円・ヒートマップ）のギャラリー、PNG 書き出し。10 万行でもフリーズしない。
+- **M2 判定エンジンと網羅**: 宣言的な成立条件、候補の列挙、グラフの種類の追加、自動集計、並び順、成立しなかったものの理由の一覧。
+- **M3 書き出しと仕上げ**: PNG / SVG / HTML（オフラインで開ける同梱版）/ JSON、一括 zip、テーマ、簡易編集、ネストした JSON と NDJSON。
+- **M4 公開とセルフホスト**: 静的ホスティングでの公開、CSP、Docker / 単一バイナリ / 静的ファイルのリリース、プライバシーポリシー。
+- **M5 大規模データとサーバーワーカー（任意）**: CLI、axum ＋ ジョブキュー ＋ ワーカーによる、保存しない分散処理。
+
+## やらないこと
+
+- データを保存・送信する機能（アカウント、共有リンク、クラウド保存など）を、ADR なしで足さない。
+- コアに描画ライブラリや UI の事情を持ち込まない。
+- 成立条件を満たさないグラフを「とりあえず表示」しない。
