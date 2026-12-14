@@ -41,7 +41,7 @@ kaleidata は、JSON / CSV / TSV などのデータをブラウザにドラッ�
 
 ### グラフの判定と生成
 
-グラフの種類ごとに、次のような trait を実装する（名前や細部は M0 の ADR で決める）:
+グラフの種類ごとに、次の trait を実装する（`crates/core/src/rule.rs`。形式と理由は ADR-0004）:
 
 ```rust
 pub trait ChartRule {

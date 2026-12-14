@@ -1,0 +1,102 @@
+//! `ChartSpec`: the library-independent definition of a chart (ADR-0004).
+//!
+//! The core stops here. Front ends translate a `ChartSpec` into the options of
+//! a rendering library (ECharts, ADR-0003) through an adapter.
+
+use serde::{Deserialize, Serialize};
+
+use crate::schema::MeasureType;
+use crate::table::Value;
+
+/// Version of the `ChartSpec` format. Bump it on any incompatible change and
+/// record the change in an ADR.
+pub const SPEC_VERSION: u32 = 1;
+
+/// Kind of chart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ChartKind {
+    /// Plain table.
+    Table,
+    /// Bar chart.
+    Bar,
+    /// Line chart.
+    Line,
+    /// Scatter plot.
+    Scatter,
+    /// Pie chart.
+    Pie,
+    /// Heatmap.
+    Heatmap,
+}
+
+/// Visual channel that a column is mapped to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Channel {
+    /// Horizontal position.
+    X,
+    /// Vertical position.
+    Y,
+    /// Color (series or intensity).
+    Color,
+    /// Mark size.
+    Size,
+    /// Angle (pie slices).
+    Theta,
+}
+
+/// Aggregation applied to a field before plotting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Aggregate {
+    /// Number of rows.
+    Count,
+    /// Sum of values.
+    Sum,
+    /// Arithmetic mean.
+    Mean,
+    /// Minimum.
+    Min,
+    /// Maximum.
+    Max,
+}
+
+/// Mapping of one field of `data` to a channel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Encoding {
+    /// Channel the field drives.
+    pub channel: Channel,
+    /// Index into `ChartData::fields`.
+    pub field: usize,
+    /// How the field should be scaled.
+    pub measure: MeasureType,
+    /// Aggregation already applied by the core, if any (for axis labels).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aggregate: Option<Aggregate>,
+}
+
+/// Data to plot, already aggregated or sampled by the core. Stored by column.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChartData {
+    /// Field names, used for labels only.
+    pub fields: Vec<String>,
+    /// One vector per field; all have the same length.
+    pub columns: Vec<Vec<Value>>,
+}
+
+/// A chart that can be drawn by any rendering library.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChartSpec {
+    /// Format version; always `SPEC_VERSION` when produced by this crate.
+    pub spec_version: u32,
+    /// Kind of chart.
+    pub kind: ChartKind,
+    /// How fields map to channels.
+    pub encodings: Vec<Encoding>,
+    /// Data to plot.
+    pub data: ChartData,
+}
