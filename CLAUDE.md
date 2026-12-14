@@ -20,6 +20,7 @@ kaleidata は、JSON / CSV / TSV などのデータをブラウザにドラッ�
 - ファイルの中身・列名・値を `console.log` やエラー報告に出さない（開発用のデバッグログも、マージ前に消す）。
 - テレメトリ・アクセス解析・外部フォントや CDN の読み込みを足さない。必要になったら ADR を書いて相談する。
 - Web アプリには CSP `connect-src 'self'` を設定し、テストで確認する。
+- `<meta>` の CSP は Web Worker に効かない（同一オリジンの Worker の CSP は、Worker スクリプト自身のレスポンスヘッダーで決まる）。Worker スクリプトには HTTP ヘッダーで CSP（`apps/web/vite.config.ts` の `WORKER_CSP`）を付ける。dev / preview ではプラグインが付ける。静的ホスティングで公開するとき（M4）も同じヘッダーを付ける。Worker のコードでは、ESLint で通信 API（`fetch` など）を禁止している。
 - 任意のサーバーワーカーモード（M5）でも、データはメモリ / tmpfs 上でだけ扱い、ディスクやログに残さない。既定はオフ。
 
 ## アーキテクチャ

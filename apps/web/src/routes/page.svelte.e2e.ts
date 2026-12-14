@@ -46,3 +46,14 @@ test('blocks requests to other origins', async ({ page, baseURL }) => {
 	expect(blocked).toBe(true);
 	expect(outgoing).toEqual([]);
 });
+
+// The page's <meta> CSP does not apply to workers, so the worker script must
+// carry its own CSP header (see WORKER_CSP in vite.config.ts and ADR-0001).
+test('serves the worker script with a CSP header', async ({ page }) => {
+	const workerResponse = page.waitForResponse((res) => res.url().includes('/workers/'));
+	await page.goto('/');
+	const res = await workerResponse;
+	const csp = (await res.allHeaders())['content-security-policy'] ?? '';
+	expect(csp).toContain("connect-src 'self'");
+	expect(csp).toContain("default-src 'none'");
+});

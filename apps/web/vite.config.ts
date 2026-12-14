@@ -1,9 +1,51 @@
+import type { Connect, Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 
+/**
+ * CSP for Web Worker scripts.
+ *
+ * A worker loaded from a same-origin URL does not inherit the page's CSP; its
+ * policy comes from the HTTP headers of the worker script itself. The page's
+ * <meta> CSP therefore does not protect the worker, which is where user data is
+ * processed (ADR-0001). Static hosting must send this header for worker scripts
+ * too (see CLAUDE.md); the dev and preview servers do so via the plugin below.
+ */
+export const WORKER_CSP = [
+	"default-src 'none'",
+	"script-src 'self' 'wasm-unsafe-eval'",
+	"connect-src 'self'"
+].join('; ');
+
+/** Returns true for requests that load a Web Worker script. */
+export function isWorkerScriptRequest(url: string): boolean {
+	// dev: /src/lib/worker/core.worker.ts?worker_file&type=module
+	// build/preview: /_app/immutable/workers/core.worker-<hash>.js
+	return url.includes('worker_file') || url.includes('/_app/immutable/workers/');
+}
+
+function workerCsp(): Plugin {
+	const middleware: Connect.NextHandleFunction = (req, res, next) => {
+		if (req.url && isWorkerScriptRequest(req.url)) {
+			res.setHeader('Content-Security-Policy', WORKER_CSP);
+		}
+		next();
+	};
+	return {
+		name: 'kaleidata:worker-csp',
+		configureServer(server) {
+			server.middlewares.use(middleware);
+		},
+		configurePreviewServer(server) {
+			server.middlewares.use(middleware);
+		}
+	};
+}
+
 export default defineConfig({
 	plugins: [
+		workerCsp(),
 		sveltekit({
 			compilerOptions: {
 				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
@@ -12,7 +54,8 @@ export default defineConfig({
 			},
 			adapter: adapter(),
 			// Data must never leave the browser (ADR-0001): only same-origin
-			// connections are allowed. Prerendered pages get this as a <meta> tag.
+			// connections are allowed. Prerendered pages get this as a <meta> tag,
+			// which does not cover workers; see WORKER_CSP above.
 			csp: {
 				mode: 'hash',
 				directives: {

@@ -5,6 +5,11 @@ import type { CoreApi } from './core-api';
 export interface CoreConnection {
 	/** Proxy to the API running in the worker. */
 	api: Remote<CoreApi>;
+	/**
+	 * Rejects if the worker script fails to load or throws. Calls through `api`
+	 * never settle in that case, so race them against this.
+	 */
+	failed: Promise<never>;
 	/** Stops the worker. */
 	terminate(): void;
 }
@@ -12,5 +17,18 @@ export interface CoreConnection {
 /** Starts the core worker. All heavy work runs there, off the UI thread. */
 export function connectCore(): CoreConnection {
 	const worker = new Worker(new URL('./core.worker.ts', import.meta.url), { type: 'module' });
-	return { api: wrap<CoreApi>(worker), terminate: () => worker.terminate() };
+	const failed = new Promise<never>((_, reject) => {
+		worker.addEventListener(
+			'error',
+			(event) => {
+				// The default handler would log details that may include user data.
+				event.preventDefault();
+				reject(new Error('The core worker failed.'));
+			},
+			{ once: true }
+		);
+	});
+	// Avoid an unhandled rejection when nobody is waiting on `failed`.
+	failed.catch(() => {});
+	return { api: wrap<CoreApi>(worker), failed, terminate: () => worker.terminate() };
 }

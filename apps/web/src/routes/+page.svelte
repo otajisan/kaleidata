@@ -8,8 +8,7 @@
 
 	onMount(() => {
 		const core = connectCore();
-		core.api
-			.version()
+		Promise.race([core.api.version(), core.failed])
 			.then((v) => (coreVersion = v))
 			.catch(() => (failed = true));
 		return () => core.terminate();
