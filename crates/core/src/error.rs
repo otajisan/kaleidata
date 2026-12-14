@@ -10,6 +10,24 @@ pub enum Error {
     /// The input contained no data.
     #[error("input is empty")]
     EmptyInput,
+    /// The input has more columns than this crate accepts.
+    #[error("input has more than {limit} columns")]
+    TooManyColumns {
+        /// Maximum number of columns.
+        limit: usize,
+    },
+    /// The input would produce more cells than its size justifies.
+    #[error("input would produce more than {limit} cells")]
+    TooManyCells {
+        /// Maximum number of cells for this input.
+        limit: usize,
+    },
+    /// The parser rejected a record.
+    #[error("malformed record at line {line}")]
+    MalformedRecord {
+        /// 1-based line number, or 0 if unknown.
+        line: u64,
+    },
     /// A `ChartSpec` uses a format version this crate does not understand.
     #[error("unsupported ChartSpec version {version}")]
     UnsupportedSpecVersion {
