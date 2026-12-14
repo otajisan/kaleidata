@@ -184,12 +184,14 @@ pub fn cell_value(column: &Column, row: usize) -> Value {
             .get(row)
             .copied()
             .flatten()
-            .map_or(Value::Null, |d| Value::Text(format_date(d))),
+            .and_then(format_date)
+            .map_or(Value::Null, Value::Text),
         Column::DateTime(v) => v
             .get(row)
             .copied()
             .flatten()
-            .map_or(Value::Null, |t| Value::Text(format_datetime(t))),
+            .and_then(format_datetime)
+            .map_or(Value::Null, Value::Text),
         Column::Text(v) => v
             .get(row)
             .map_or(Value::Null, |t| Value::Text(t.to_owned())),
@@ -296,8 +298,8 @@ impl Key<'_> {
             Key::Bool(b) => Value::Bool(b),
             Key::Integer(n) => Value::number(n as f64),
             Key::Float(bits) => Value::number(f64_from_ordered(bits)),
-            Key::Date(d) => Value::Text(format_date(d)),
-            Key::DateTime(t) => Value::Text(format_datetime(t)),
+            Key::Date(d) => format_date(d).map_or(Value::Null, Value::Text),
+            Key::DateTime(t) => format_datetime(t).map_or(Value::Null, Value::Text),
             Key::Text(t) => Value::Text(t.to_owned()),
         }
     }
