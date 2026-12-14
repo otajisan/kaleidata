@@ -66,6 +66,25 @@ fn keeps_big_integers_nested_values_and_unicode() {
 }
 
 #[test]
+fn empty_first_array_is_not_a_header() {
+    let table = read_json("[[], [1, 2]]").expect("readable");
+    assert_eq!(table.row_count(), 2);
+    assert_eq!(table.names(), ["column_1", "column_2"]);
+}
+
+#[test]
+fn sparse_objects_are_readable() {
+    // 5,000 rows, 60 optional keys, two or three keys per row.
+    let rows: Vec<String> = (0..5_000)
+        .map(|i| format!(r#"{{"id":{i},"k{}":1,"k{}":2}}"#, i % 60, (i * 7) % 60))
+        .collect();
+    let input = format!("[{}]", rows.join(","));
+    let table = read_json(&input).expect("readable");
+    assert_eq!(table.row_count(), 5_000);
+    assert_eq!(table.names().len(), 61);
+}
+
+#[test]
 fn duplicate_keys_keep_the_last_value() {
     let table = read_json(r#"[{"a": 1, "a": 2}]"#).expect("readable");
     assert_eq!(table.names(), ["a"]);
@@ -80,7 +99,9 @@ fn null_rows_are_skipped_and_bom_is_ignored() {
 
 #[test]
 fn empty_inputs_are_rejected() {
-    for input in ["", "  \n", "[]", "[null]", "\u{feff}"] {
+    for input in [
+        "", "  \n", "[]", "[null]", "\u{feff}", "[{}, {}]", "[[]]", "[[], []]",
+    ] {
         assert_eq!(read_json(input), Err(Error::EmptyInput), "{input:?}");
     }
 }
@@ -165,6 +186,7 @@ proptest! {
         proptest::collection::btree_map("[a-c]", any::<i32>(), 0..3), 1..10)) {
         let json = serde_json::to_string(&rows).expect("serializable");
         if rows.iter().all(|row| row.is_empty()) {
+            prop_assert_eq!(read_json(&json), Err(Error::EmptyInput));
             return Ok(());
         }
         let table = read_json(&json).expect("readable");

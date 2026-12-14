@@ -19,6 +19,9 @@ use crate::text::TextColumn;
 /// Maximum number of columns accepted from any input.
 pub const MAX_COLUMNS: usize = 16_384;
 
+/// Cell limit for small inputs (about 36 MB of bookkeeping); see `Builder`.
+pub const MIN_CELL_LIMIT: usize = 4_000_000;
+
 /// A table of text cells with column names, before type inference.
 #[derive(Clone, PartialEq, Eq)]
 pub struct RawTable {
@@ -67,10 +70,11 @@ fn check_column_count(count: usize) -> Result<()> {
 /// Builds a [`RawTable`] row by row, widening it when a row has more cells.
 ///
 /// A dense table needs at least one input byte per cell (a delimiter, a line
-/// break or JSON punctuation). Ragged rows can create missing cells without
-/// input bytes, so the total is capped to keep memory proportional to the
-/// input. Each cell costs about 9 bytes of bookkeeping, so the factor stays
-/// small; the caller limits the input size itself.
+/// break or JSON punctuation). Ragged rows and sparse JSON objects can create
+/// missing cells without input bytes, so the total is capped to keep memory
+/// proportional to the input: twice the input length, but at least
+/// [`MIN_CELL_LIMIT`] so that sparse but small data still reads. Each cell
+/// costs about 9 bytes of bookkeeping; the caller limits the input size itself.
 struct Builder {
     columns: Vec<TextColumn>,
     rows: usize,
@@ -82,7 +86,7 @@ impl Builder {
         Self {
             columns: Vec::new(),
             rows: 0,
-            cell_limit: input_len.saturating_mul(2).saturating_add(1024),
+            cell_limit: input_len.saturating_mul(2).max(MIN_CELL_LIMIT),
         }
     }
 

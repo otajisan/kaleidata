@@ -42,7 +42,8 @@ enum Shape {
 ///
 /// # Errors
 ///
-/// - [`Error::EmptyInput`] if the input is blank or an empty array.
+/// - [`Error::EmptyInput`] if the input is blank, an empty array, or an array
+///   of only empty objects or arrays.
 /// - [`Error::InvalidJson`] if the input is not valid JSON.
 /// - [`Error::UnsupportedJson`] for other shapes (a top-level object or
 ///   scalar, or an array that mixes objects, arrays and scalars).
@@ -80,12 +81,17 @@ pub fn read_json(input: &str) -> Result<RawTable> {
         shape = Some(this);
     }
 
-    match shape {
-        None => Err(Error::EmptyInput),
-        Some(Shape::Objects) => read_objects(input.len(), &elements),
-        Some(Shape::Arrays) => read_arrays(input.len(), &elements),
-        Some(Shape::Scalars) => read_scalars(input.len(), &elements),
+    let table = match shape {
+        None => return Err(Error::EmptyInput),
+        Some(Shape::Objects) => read_objects(input.len(), &elements)?,
+        Some(Shape::Arrays) => read_arrays(input.len(), &elements)?,
+        Some(Shape::Scalars) => read_scalars(input.len(), &elements)?,
+    };
+    // Only empty objects or arrays: rows exist but there is nothing to show.
+    if table.columns().is_empty() {
+        return Err(Error::EmptyInput);
     }
+    Ok(table)
 }
 
 fn read_objects(input_len: usize, elements: &[&RawValue]) -> Result<RawTable> {
@@ -121,28 +127,28 @@ fn read_objects(input_len: usize, elements: &[&RawValue]) -> Result<RawTable> {
 }
 
 fn read_arrays(input_len: usize, elements: &[&RawValue]) -> Result<RawTable> {
-    let mut rows: Vec<Vec<Option<Cow<'_, str>>>> = Vec::with_capacity(elements.len());
-    let mut builder = Builder::new(input_len);
-    for element in elements {
-        let values: Vec<&RawValue> = serde_json::from_str(element.get()).map_err(invalid_json)?;
-        check_column_count(values.len())?;
-        let row = values
-            .into_iter()
-            .map(cell_text)
-            .collect::<Result<Vec<_>>>()?;
-        rows.push(row);
-    }
-
-    let sample: Vec<Vec<Option<&str>>> = rows
+    // Only the rows used to guess the header are kept; the rest go straight
+    // into the builder, which enforces the cell limit.
+    let sniff_len = elements.len().min(SNIFF_ROWS);
+    let (head, tail) = elements.split_at(sniff_len);
+    let sniffed = head
         .iter()
-        .take(SNIFF_ROWS)
+        .map(|element| array_row(element))
+        .collect::<Result<Vec<_>>>()?;
+    let sample: Vec<Vec<Option<&str>>> = sniffed
+        .iter()
         .map(|row| row.iter().map(Option::as_deref).collect())
         .collect();
     let has_header = guess_header(&sample);
 
-    let mut rows = rows.iter();
-    let header = if has_header { rows.next() } else { None };
-    for row in rows {
+    let mut builder = Builder::new(input_len);
+    let mut sniffed = sniffed.iter();
+    let header = if has_header { sniffed.next() } else { None };
+    for row in sniffed {
+        builder.push_row(row.len(), |index| row.get(index)?.as_deref())?;
+    }
+    for element in tail {
+        let row = array_row(element)?;
         builder.push_row(row.len(), |index| row.get(index)?.as_deref())?;
     }
     let header_len = header.map_or(0, Vec::len);
@@ -151,6 +157,13 @@ fn read_arrays(input_len: usize, elements: &[&RawValue]) -> Result<RawTable> {
         .flatten()
         .map(|cell| cell.as_deref().unwrap_or(""));
     builder.finish(header_names, header_len)
+}
+
+/// Cells of one element of an array of arrays.
+fn array_row(element: &RawValue) -> Result<Vec<Option<Cow<'_, str>>>> {
+    let values: Vec<&RawValue> = serde_json::from_str(element.get()).map_err(invalid_json)?;
+    check_column_count(values.len())?;
+    values.into_iter().map(cell_text).collect()
 }
 
 fn read_scalars(input_len: usize, elements: &[&RawValue]) -> Result<RawTable> {

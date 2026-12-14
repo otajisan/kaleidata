@@ -5,11 +5,15 @@
 /// A column whose other values are all numeric votes "header" if its first
 /// cell is text, and "no header" if its first cell is numeric. Without such
 /// columns (all text), the first record is a header if its cells are all
-/// non-empty, non-numeric and distinct. Missing cells (`None`) count as empty.
+/// non-empty, non-numeric and distinct. Missing cells (`None`) count as empty,
+/// and an empty first record is never a header.
 pub(super) fn guess_header(sample: &[Vec<Option<&str>>]) -> bool {
     let Some((first, rest)) = sample.split_first() else {
         return false;
     };
+    if first.is_empty() {
+        return false;
+    }
     let mut votes = 0i32;
     let mut decided = false;
     for (index, head) in first
@@ -81,6 +85,12 @@ mod tests {
             vec![Some("b"), None],
         ];
         assert!(guess_header(&rows));
+    }
+
+    #[test]
+    fn empty_first_record_is_not_a_header() {
+        let rows = vec![vec![], vec![Some("1"), Some("2")]];
+        assert!(!guess_header(&rows));
     }
 
     #[test]
