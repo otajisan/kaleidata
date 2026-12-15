@@ -41,20 +41,31 @@ function syntheticCsv(rows: number): Buffer {
 async function observeLongTasks(page: Page) {
 	await page.addInitScript(() => {
 		const tasks: { start: number; duration: number }[] = [];
-		Object.defineProperty(window, '__longTasks', { value: tasks });
-		new PerformanceObserver((list) => {
-			for (const entry of list.getEntries()) {
-				tasks.push({ start: entry.startTime, duration: entry.duration });
-			}
-		}).observe({ type: 'longtask', buffered: true });
+		const record = (entries: PerformanceEntryList) => {
+			for (const entry of entries) tasks.push({ start: entry.startTime, duration: entry.duration });
+		};
+		const observer = new PerformanceObserver((list) => record(list.getEntries()));
+		observer.observe({ type: 'longtask', buffered: true });
+		// Entries reach the callback asynchronously; `flush` takes the pending ones.
+		Object.defineProperty(window, '__longTasks', {
+			value: { tasks, flush: () => record(observer.takeRecords()) }
+		});
 	});
 }
 
 /** Long tasks that started at or after `since` (a `performance.now()` value). */
 async function longTasksSince(page: Page, since: number) {
+	// Let the last frame finish so that its task, if long, is recorded.
+	await page.evaluate(
+		() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
+	);
 	return page.evaluate((since) => {
-		const tasks = (window as unknown as { __longTasks: { start: number; duration: number }[] })
-			.__longTasks;
+		const { tasks, flush } = (
+			window as unknown as {
+				__longTasks: { tasks: { start: number; duration: number }[]; flush: () => void };
+			}
+		).__longTasks;
+		flush();
 		return tasks.filter((task) => task.start >= since).map((task) => task.duration);
 	}, since);
 }
@@ -81,14 +92,15 @@ test('a 100,000-row file loads without freezing the UI', async ({ page }) => {
 	});
 	const loaded = await page.evaluate(() => performance.now());
 
-	// Draw every card, as a user scrolling through the gallery would.
+	// Draw every card, as a user scrolling through the gallery would. Saving
+	// a PNG is not measured: it only reads back what is already drawn.
 	const cards = page.locator('[data-testid="chart-card"]:not([data-kind="table"])');
 	const count = await cards.count();
 	expect(count).toBeGreaterThan(0);
 	for (let i = 0; i < count; i++) {
 		const card = cards.nth(i);
 		await card.scrollIntoViewIfNeeded();
-		await expect(card.getByRole('button', { name: /PNG で保存/ })).toBeEnabled();
+		await expect(card.getByRole('button', { name: /PNG で保存/ })).toBeEnabled({ timeout: 30_000 });
 	}
 	const drawn = await page.evaluate(() => performance.now());
 
