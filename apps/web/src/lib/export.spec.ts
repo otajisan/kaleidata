@@ -7,7 +7,8 @@ describe('sanitizeFileName', () => {
 		['product', 'product'],
 		['a/b\\c:d*e?f"g<h>i|j', 'a_b_c_d_e_f_g_h_i_j'],
 		['tab\tand\nnewline', 'tab and newline'],
-		['bidi‮gnp.exe', 'bidi_gnp.exe'],
+		['bidi\u202Egnp.exe', 'bidi_gnp.exe'],
+		['zero\u200Bwidth\uFEFF\u061C\u00ADmarks', 'zero_width_marks'],
 		['..hidden..', 'hidden'],
 		['  spaced  ', 'spaced'],
 		['日本語の列名', '日本語の列名'],
@@ -22,9 +23,16 @@ describe('sanitizeFileName', () => {
 		expect(sanitizeFileName('')).toBe('chart');
 	});
 
-	it('shortens long names by characters, not bytes', () => {
-		const name = sanitizeFileName('あ'.repeat(300));
-		expect([...name]).toHaveLength(100);
+	it('shortens long names to 100 characters and 200 UTF-8 bytes', () => {
+		expect([...sanitizeFileName('a'.repeat(300))]).toHaveLength(100);
+		const japanese = sanitizeFileName('あ'.repeat(300));
+		expect(new TextEncoder().encode(japanese).length).toBeLessThanOrEqual(200);
+		expect([...japanese]).toHaveLength(66);
+		expect([...sanitizeFileName('😀'.repeat(100))]).toHaveLength(50);
+	});
+
+	it('replaces lone surrogates', () => {
+		expect(sanitizeFileName('a\uD800b')).toBe('a_b');
 	});
 });
 

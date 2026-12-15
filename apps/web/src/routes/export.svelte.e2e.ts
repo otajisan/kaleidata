@@ -41,7 +41,7 @@ test('a card that is not drawn cannot be saved yet', async ({ page }) => {
 	await page.goto('/');
 	await expect(page.getByTestId('core-status')).toHaveText(/^kaleidata-core /);
 	await page.getByTestId('file-input').setInputFiles(fixture('csv/sales.csv'));
-	const last = page.getByTestId('chart-card').last();
+	const last = page.locator('[data-testid="chart-card"]:not([data-kind="table"])').last();
 	await expect(last).not.toBeInViewport();
 	await expect(last.getByRole('button', { name: /PNG で保存/ })).toBeDisabled();
 	await last.scrollIntoViewIfNeeded();

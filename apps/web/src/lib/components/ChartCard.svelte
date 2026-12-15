@@ -21,6 +21,7 @@
 	let failed = $state(false);
 	/** Makes a PNG of the drawn chart; set only while a chart is drawn. */
 	let renderPng: (() => string) | null = $state(null);
+	let saveFailed = $state(false);
 
 	// The spec passed isValidSpec, so these should not throw; if they do, only
 	// this card shows a failure.
@@ -69,6 +70,7 @@
 				renderPng = () => chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#fff' });
 				dispose = () => {
 					renderPng = null;
+					saveFailed = false;
 					resize.disconnect();
 					chart.dispose();
 				};
@@ -81,8 +83,6 @@
 			dispose();
 		};
 	});
-
-	let saveFailed = $state(false);
 
 	function savePng() {
 		if (!renderPng) return;

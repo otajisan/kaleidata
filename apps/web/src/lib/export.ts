@@ -5,8 +5,26 @@
 
 import type { ChartSpec } from './spec';
 
-/** Longest file name, without the extension. */
+/** Longest file name without the extension, in characters and in UTF-8 bytes. */
 const MAX_NAME_LENGTH = 100;
+const MAX_NAME_BYTES = 200;
+
+const encoder = new TextEncoder();
+
+/** Cuts `name` to the limits without splitting a character. */
+function shorten(name: string): string {
+	let out = '';
+	let bytes = 0;
+	let chars = 0;
+	for (const char of name) {
+		const size = encoder.encode(char).length;
+		if (chars + 1 > MAX_NAME_LENGTH || bytes + size > MAX_NAME_BYTES) break;
+		out += char;
+		bytes += size;
+		chars += 1;
+	}
+	return out;
+}
 
 /**
  * Makes `name` safe as a file name on Windows, macOS and Linux: characters
@@ -17,16 +35,16 @@ const MAX_NAME_LENGTH = 100;
 export function sanitizeFileName(name: string, fallback = 'chart'): string {
 	const cleaned = name
 		.normalize('NFC')
+		// Line breaks and tabs read as spaces; other control characters go below.
+		.replace(/[\t\n\v\f\r]+/g, ' ')
+		// Reserved on Windows, path separators, control or format characters
+		// (Cc, Cf: zero-width, bidi overrides, BOM, soft hyphen and the like) and
+		// lone surrogates (Cs).
+		.replace(/[<>:"/\\|?*\p{Cc}\p{Cf}\p{Cs}]+/gu, '_')
 		.replace(/\s+/g, ' ')
-		// Reserved on Windows, path separators, control and bidi characters.
-		// eslint-disable-next-line no-control-regex
-		.replace(/[<>:"/\\|?*\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, '_')
 		.replace(/_+/g, '_')
 		.replace(/^[\s._]+|[\s._]+$/g, '');
-	const shortened = [...cleaned]
-		.slice(0, MAX_NAME_LENGTH)
-		.join('')
-		.replace(/[\s._]+$/, '');
+	const shortened = shorten(cleaned).replace(/[\s._]+$/, '');
 	// Names Windows reserves for devices.
 	if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(shortened)) return `${shortened}_`;
 	return shortened || fallback;
