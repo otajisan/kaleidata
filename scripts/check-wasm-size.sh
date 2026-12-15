@@ -15,6 +15,13 @@ if [[ ! -f "$wasm" ]]; then
   exit 1
 fi
 
+# The budget is for release builds; a debug build keeps names and is far larger.
+profile="$(cat "$root/apps/web/generated/wasm/profile" 2>/dev/null || true)"
+if [[ "$profile" != "release" ]]; then
+  echo "apps/web/generated/wasm is not a release build. Run pnpm build:wasm (without --dev) first." >&2
+  exit 1
+fi
+
 raw="$(wc -c <"$wasm" | tr -d ' ')"
 gzipped="$(gzip -9 -n -c "$wasm" | wc -c | tr -d ' ')"
 message="kaleidata_wasm_bg.wasm: $raw B, $gzipped B gzipped (budget $budget B)"
@@ -24,6 +31,6 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
 fi
 
 if ((gzipped > budget)); then
-  echo "The WASM is over the size budget (measure a release build: pnpm build:wasm). Make it smaller, or raise the budget in scripts/check-wasm-size.sh and explain why in the PR." >&2
+  echo "The WASM is over the size budget. Make it smaller, or raise the budget in scripts/check-wasm-size.sh and explain why in the PR." >&2
   exit 1
 fi

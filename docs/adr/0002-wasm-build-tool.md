@@ -50,7 +50,7 @@ B を採用する。`scripts/build-wasm.sh`（`pnpm build:wasm`）が次を行�
 | 方法 | gzip 後 |
 |---|---|
 | 現状（`opt-level = "s"`） | 121,220 B |
-| wasm-bindgen `--remove-name-section --remove-producers-section` | 105,470 B |
+| wasm-bindgen `--remove-name-section --remove-producers-section` | 105,477 B |
 | 上に加えて `opt-level = "z"` | 101,852 B（100 万行の読み込みが約 30% 遅くなる） |
 | 名前を消したものに wasm-opt `-Os`（binaryen 134） | 110,117 B |
 

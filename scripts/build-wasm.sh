@@ -62,5 +62,7 @@ rm -rf "$out_dir"
   --out-dir "$out_dir" \
   --out-name kaleidata_wasm \
   "$wasm"
+# Lets check-wasm-size.sh refuse to measure a debug build.
+echo "$profile" >"$out_dir/profile"
 
 echo "Generated bindings in apps/web/generated/wasm ($profile)."
