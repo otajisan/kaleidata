@@ -1,0 +1,104 @@
+import { writeFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+
+/** Rows in the generated file. M1 requires 100,000 rows not to freeze the UI. */
+const ROWS = 100_000;
+
+/**
+ * Longest the UI thread may be blocked at once while a large file is loaded
+ * and the gallery is drawn. Long tasks start at 50 ms. On a desktop there
+ * are none at all; the limit leaves room for slower CI runners.
+ */
+const MAX_LONG_TASK_MS = 200;
+
+/**
+ * Builds a synthetic CSV with ROWS rows: a date, two categories, a decimal
+ * and an integer. A fixed linear congruential generator keeps it the same on
+ * every run. Generated here so that no large file is committed.
+ */
+function syntheticCsv(rows: number): Buffer {
+	const regions = ['North', 'South', 'East', 'West', 'Central', 'Islands'];
+	const products = Array.from({ length: 20 }, (_, i) => `P${String(i + 1).padStart(2, '0')}`);
+	let state = 12345;
+	const next = () => {
+		state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+		return state / 2 ** 32;
+	};
+	const start = Date.UTC(2020, 0, 1);
+	const lines = ['date,region,product,price,quantity'];
+	for (let i = 0; i < rows; i++) {
+		const day = new Date(start + Math.floor(i / 100) * 86_400_000).toISOString().slice(0, 10);
+		const region = regions[Math.floor(next() * regions.length)];
+		const product = products[Math.floor(next() * products.length)];
+		const price = (100 + next() * 900).toFixed(2);
+		const quantity = 1 + Math.floor(next() * 50);
+		lines.push(`${day},${region},${product},${price},${quantity}`);
+	}
+	return Buffer.from(lines.join('\n') + '\n');
+}
+
+/** Records long tasks on the UI thread from page start. */
+async function observeLongTasks(page: Page) {
+	await page.addInitScript(() => {
+		const tasks: { start: number; duration: number }[] = [];
+		Object.defineProperty(window, '__longTasks', { value: tasks });
+		new PerformanceObserver((list) => {
+			for (const entry of list.getEntries()) {
+				tasks.push({ start: entry.startTime, duration: entry.duration });
+			}
+		}).observe({ type: 'longtask', buffered: true });
+	});
+}
+
+/** Long tasks that started at or after `since` (a `performance.now()` value). */
+async function longTasksSince(page: Page, since: number) {
+	return page.evaluate((since) => {
+		const tasks = (window as unknown as { __longTasks: { start: number; duration: number }[] })
+			.__longTasks;
+		return tasks.filter((task) => task.start >= since).map((task) => task.duration);
+	}, since);
+}
+
+test('a 100,000-row file loads without freezing the UI', async ({ page }) => {
+	test.setTimeout(120_000);
+	await observeLongTasks(page);
+	await page.goto('/');
+	await expect(page.getByTestId('core-status')).toHaveText(/^kaleidata-core /);
+	await page.waitForLoadState('networkidle');
+	// Without long task support the check below would pass vacuously.
+	expect(await page.evaluate(() => PerformanceObserver.supportedEntryTypes)).toContain('longtask');
+	const csv = syntheticCsv(ROWS);
+	const path = test.info().outputPath('large.csv');
+	writeFileSync(path, csv);
+
+	// A file on disk, as a user would pick it; passing a buffer instead makes
+	// Playwright itself block the page while it copies the bytes in.
+	const since = await page.evaluate(() => performance.now());
+	await page.getByTestId('file-input').setInputFiles(path);
+
+	await expect(page.getByTestId('load-summary')).toContainText(`${ROWS} 行`, {
+		timeout: 60_000
+	});
+	const loaded = await page.evaluate(() => performance.now());
+
+	// Draw every card, as a user scrolling through the gallery would.
+	const cards = page.locator('[data-testid="chart-card"]:not([data-kind="table"])');
+	const count = await cards.count();
+	expect(count).toBeGreaterThan(0);
+	for (let i = 0; i < count; i++) {
+		const card = cards.nth(i);
+		await card.scrollIntoViewIfNeeded();
+		await expect(card.getByRole('button', { name: /PNG で保存/ })).toBeEnabled();
+	}
+	const drawn = await page.evaluate(() => performance.now());
+
+	// Timings for the PR and CI logs. Synthetic data only.
+	const tasks = await longTasksSince(page, since);
+	const longest = Math.max(0, ...tasks);
+	console.log(
+		`rows=${ROWS} bytes=${csv.length} load=${Math.round(loaded - since)}ms ` +
+			`draw=${Math.round(drawn - loaded)}ms cards=${count} longTasks=${tasks.length} ` +
+			`longest=${Math.round(longest)}ms`
+	);
+	expect(longest).toBeLessThan(MAX_LONG_TASK_MS);
+});
