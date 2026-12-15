@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { APP_NAME } from '#lib';
 	import FileDrop from '../lib/components/FileDrop.svelte';
+	import Gallery from '../lib/components/Gallery.svelte';
 	import { LOAD_ERROR_MESSAGES, refuseFile, type LoadErrorKind } from '../lib/file-input';
 	import type { Analysis } from '../lib/spec';
 	import { CoreClient } from '../lib/worker/client';
@@ -11,15 +12,6 @@
 		| { status: 'loading'; fileName: string }
 		| { status: 'error'; kind: LoadErrorKind }
 		| { status: 'done'; fileName: string; analysis: Analysis; hasInvalidBytes: boolean };
-
-	const KIND_LABELS: Record<string, string> = {
-		table: 'テーブル',
-		bar: '棒グラフ',
-		line: '折れ線グラフ',
-		scatter: '散布図',
-		pie: '円グラフ',
-		heatmap: 'ヒートマップ'
-	};
 
 	let coreVersion = $state<string | null>(null);
 	let coreFailed = $state(false);
@@ -41,8 +33,10 @@
 	}
 
 	onMount(() => {
-		// Starts the worker now, so that loading a file needs no further requests.
+		// Start the worker and load the chart library now, so that loading a
+		// file needs no further requests.
 		void showVersion();
+		import('../lib/charts/echarts').catch(() => {});
 		return () => client.terminate();
 	});
 
@@ -101,7 +95,7 @@
 
 <main>
 	<h1>{APP_NAME}</h1>
-	<p>データをドロップすると、描けるグラフを一覧にします（開発中）。</p>
+	<p>データをドロップすると、そのデータで描けるグラフを一覧にします。</p>
 
 	<FileDrop {onfile} disabled={load.status === 'loading'} />
 
@@ -119,12 +113,7 @@
 			{#if load.hasInvalidBytes}
 				<p>一部の文字を読み取れなかったため、「�」に置き換えました。</p>
 			{/if}
-			<!-- Placeholder until the gallery (#30). Names are rendered as text. -->
-			<ul data-testid="spec-list">
-				{#each load.analysis.specs as spec, i (i)}
-					<li>{KIND_LABELS[spec.kind] ?? spec.kind}: {spec.data.fields.join(' / ')}</li>
-				{/each}
-			</ul>
+			<Gallery analysis={load.analysis} />
 		{/if}
 	</section>
 

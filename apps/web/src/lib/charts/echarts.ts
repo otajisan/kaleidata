@@ -1,0 +1,23 @@
+/**
+ * The parts of ECharts the gallery uses, and nothing else (tree shaking).
+ * Import this module lazily: it is loaded only when the first chart is drawn.
+ */
+
+import { BarChart, HeatmapChart, LineChart, PieChart, ScatterChart } from 'echarts/charts';
+import { GridComponent, TooltipComponent, VisualMapComponent } from 'echarts/components';
+import { init, use } from 'echarts/core';
+import { CanvasRenderer } from 'echarts/renderers';
+
+use([
+	BarChart,
+	LineChart,
+	ScatterChart,
+	PieChart,
+	HeatmapChart,
+	GridComponent,
+	TooltipComponent,
+	VisualMapComponent,
+	CanvasRenderer
+]);
+
+export { init };
