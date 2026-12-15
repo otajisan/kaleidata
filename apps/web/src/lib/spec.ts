@@ -1,0 +1,126 @@
+/**
+ * Types of the data that the core returns (ChartSpec and friends, ADR-0004),
+ * and the UI-side check of every ChartSpec before it is drawn.
+ *
+ * Column names and values are user data: render them as text, never as HTML,
+ * and never log them (ADR-0001).
+ */
+
+/** Version of the ChartSpec format this UI understands. */
+export const SPEC_VERSION = 1;
+
+export const CHART_KINDS = ['table', 'bar', 'line', 'scatter', 'pie', 'heatmap'] as const;
+export const CHANNELS = ['x', 'y', 'color', 'size', 'theta'] as const;
+export const MEASURES = ['quantitative', 'temporal', 'ordinal', 'nominal'] as const;
+export const AGGREGATES = ['count', 'sum', 'mean', 'min', 'max'] as const;
+export const DATA_TYPES = ['integer', 'float', 'boolean', 'date', 'date_time', 'string'] as const;
+
+export type ChartKind = (typeof CHART_KINDS)[number];
+export type Channel = (typeof CHANNELS)[number];
+export type MeasureType = (typeof MEASURES)[number];
+export type Aggregate = (typeof AGGREGATES)[number];
+export type DataType = (typeof DATA_TYPES)[number];
+
+/** A cell: missing, a finite number, a boolean, or text (dates are ISO 8601 text). */
+export type Value = null | number | boolean | string;
+
+export interface Encoding {
+	channel: Channel;
+	/** Index into `data.fields`. */
+	field: number;
+	measure: MeasureType;
+	aggregate?: Aggregate;
+}
+
+export interface ChartSpec {
+	spec_version: number;
+	kind: ChartKind;
+	encodings: Encoding[];
+	data: {
+		/** Field names (labels only). */
+		fields: string[];
+		/** One array per field, all of the same length. */
+		columns: Value[][];
+	};
+}
+
+export interface ColumnProfile {
+	name: string;
+	data_type: DataType;
+	measure: MeasureType;
+	cardinality: number;
+	missing_ratio: number;
+}
+
+export interface Schema {
+	row_count: number;
+	columns: ColumnProfile[];
+}
+
+/** Why a candidate was not drawn. Holds column indexes and numbers only. */
+export interface Rejected {
+	kind: ChartKind;
+	binding: { channels: Partial<Record<Channel, number>> };
+	reason: { reason: string } & Record<string, unknown>;
+}
+
+export type InputFormat =
+	| { type: 'json' }
+	| { type: 'delimited'; delimiter: 'comma' | 'tab' | 'semicolon' | 'pipe'; has_header: boolean };
+
+export interface Analysis {
+	format: InputFormat;
+	schema: Schema;
+	specs: ChartSpec[];
+	rejected: Rejected[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isOneOf<T extends string>(values: readonly T[], value: unknown): value is T {
+	return typeof value === 'string' && (values as readonly string[]).includes(value);
+}
+
+function isValue(value: unknown): value is Value {
+	return (
+		value === null ||
+		typeof value === 'boolean' ||
+		typeof value === 'string' ||
+		(typeof value === 'number' && Number.isFinite(value))
+	);
+}
+
+function isEncoding(value: unknown, fieldCount: number): value is Encoding {
+	return (
+		isRecord(value) &&
+		isOneOf(CHANNELS, value.channel) &&
+		Number.isInteger(value.field) &&
+		(value.field as number) >= 0 &&
+		(value.field as number) < fieldCount &&
+		isOneOf(MEASURES, value.measure) &&
+		(value.aggregate === undefined || isOneOf(AGGREGATES, value.aggregate))
+	);
+}
+
+/**
+ * Checks that a value received from the worker is a ChartSpec this UI can
+ * draw: the version, the kind, every encoding pointing at a field, and every
+ * column having one value per row. Mirrors `ChartSpec::validate` in the core.
+ */
+export function isValidSpec(value: unknown): value is ChartSpec {
+	if (!isRecord(value) || value.spec_version !== SPEC_VERSION) return false;
+	if (!isOneOf(CHART_KINDS, value.kind) || !isRecord(value.data)) return false;
+	const { fields, columns } = value.data;
+	if (!Array.isArray(fields) || !fields.every((f) => typeof f === 'string')) return false;
+	if (!Array.isArray(columns) || columns.length !== fields.length) return false;
+	const rows = Array.isArray(columns[0]) ? columns[0].length : 0;
+	for (const column of columns) {
+		if (!Array.isArray(column) || column.length !== rows || !column.every(isValue)) return false;
+	}
+	return (
+		Array.isArray(value.encodings) &&
+		value.encodings.every((e: unknown) => isEncoding(e, fields.length))
+	);
+}

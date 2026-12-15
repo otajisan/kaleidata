@@ -1,0 +1,105 @@
+//! The whole pipeline from decoded text to charts: format detection, reading,
+//! type inference and chart rules.
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{Error, Result};
+use crate::infer::infer;
+use crate::read::{DelimitedOptions, Delimiter, read_delimited, read_json};
+use crate::rules::{Rejected, evaluate};
+use crate::schema::Schema;
+use crate::spec::ChartSpec;
+
+/// Format the input was read as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum InputFormat {
+    /// JSON (array of objects, arrays or scalars).
+    Json,
+    /// CSV, TSV and similar.
+    Delimited {
+        /// Delimiter that was used.
+        delimiter: Delimiter,
+        /// Whether the first record was the header.
+        has_header: bool,
+    },
+}
+
+/// Everything the gallery needs about one input.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct Analysis {
+    /// Format the input was read as.
+    pub format: InputFormat,
+    /// Inferred schema. Holds column names: show them, never log them.
+    pub schema: Schema,
+    /// Charts that can be drawn, in gallery order; each passed `validate`.
+    pub specs: Vec<ChartSpec>,
+    /// Candidates that could not be drawn, with index-only reasons.
+    pub rejected: Vec<Rejected>,
+}
+
+// Hand-written: the schema and specs hold user data.
+impl std::fmt::Debug for Analysis {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Analysis")
+            .field("format", &self.format)
+            .field("columns", &self.schema.columns.len())
+            .field("rows", &self.schema.row_count)
+            .field("specs", &self.specs.len())
+            .field("rejected", &self.rejected)
+            .finish()
+    }
+}
+
+/// Reads decoded text and lists the charts it supports.
+///
+/// Text whose first non-whitespace character is `[` or `{` is read as JSON;
+/// anything else as delimited text with the delimiter and header guessed.
+/// `seed` drives sampling, so the same input and seed give the same charts.
+pub fn analyze(text: &str, seed: u64) -> Result<Analysis> {
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text).trim_start();
+    if body.is_empty() {
+        return Err(Error::EmptyInput);
+    }
+    let (raw, format) = if body.starts_with(['[', '{']) {
+        (read_json(body)?, InputFormat::Json)
+    } else {
+        let read = read_delimited(
+            body,
+            &DelimitedOptions {
+                delimiter: None,
+                has_header: None,
+            },
+        )?;
+        let format = InputFormat::Delimited {
+            delimiter: read.delimiter,
+            has_header: read.has_header,
+        };
+        (read.table, format)
+    };
+    let table = infer(&raw);
+    drop(raw);
+    let evaluation = evaluate(&table, seed);
+    Ok(Analysis {
+        format,
+        schema: table.schema,
+        specs: evaluation.specs,
+        rejected: evaluation.rejected,
+    })
+}
+
+impl Error {
+    /// Stable, data-free name of the error kind, for the UI.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Error::EmptyInput => "empty_input",
+            Error::TooManyColumns { .. } => "too_many_columns",
+            Error::TooManyCells { .. } => "too_many_cells",
+            Error::MalformedRecord { .. } => "malformed_record",
+            Error::InvalidJson { .. } => "invalid_json",
+            Error::UnsupportedJson { .. } => "unsupported_json",
+            Error::UnsupportedSpecVersion { .. } => "unsupported_spec_version",
+            Error::InvalidSpec { .. } => "invalid_spec",
+        }
+    }
+}

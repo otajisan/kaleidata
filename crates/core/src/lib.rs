@@ -10,6 +10,7 @@
 )]
 
 pub mod aggregate;
+mod analyze;
 mod date;
 mod encoding;
 mod error;
@@ -24,6 +25,7 @@ pub mod table;
 pub mod text;
 
 pub use aggregate::{Grouped, Grouped2, cell_value, group_by, group_by2, sample_rows};
+pub use analyze::{Analysis, InputFormat, analyze};
 pub use encoding::{DetectedEncoding, TextEncoding, detect_encoding};
 pub use error::{Error, Result};
 pub use infer::{TYPE_THRESHOLD, infer};
