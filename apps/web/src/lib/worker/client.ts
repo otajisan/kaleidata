@@ -1,6 +1,6 @@
 import { transfer, wrap, type Remote } from 'comlink';
 import { isValidSpec } from '../spec';
-import type { AnalyzeResult, CoreApi } from './core-api';
+import type { AnalyzeErrorKind, AnalyzeResult, CoreApi } from './core-api';
 
 /** A connection to the core worker. */
 export interface CoreConnection {
@@ -38,19 +38,42 @@ export function connectCore(): CoreConnection {
 /** Seed for sampling. Fixed so that the same file gives the same charts. */
 export const DEFAULT_SEED = 0x6b616c65;
 
+/** How long an analysis may run before the worker is stopped. */
+export const DEFAULT_TIMEOUT_MS = 60_000;
+
+/**
+ * Why a call ended without a result, besides the core's own errors:
+ * `timeout` (it ran too long) and `cancelled` (`terminate` was called).
+ */
+export type ClientErrorKind = AnalyzeErrorKind | 'timeout' | 'cancelled';
+
+type ClientError = { status: 'error'; kind: ClientErrorKind };
+
 /** Result of `CoreClient.analyze`. */
 export type ClientAnalyzeResult =
 	| (Extract<AnalyzeResult, { status: 'ok' }> & {
 			/** Specs dropped because they failed the UI-side check. */
 			droppedSpecs: number;
 	  })
-	| Extract<AnalyzeResult, { status: 'error' }>;
+	| ClientError;
+
+/** Result of `CoreClient.version`. */
+export type VersionResult =
+	{ status: 'ok'; version: string } | { status: 'stopped' } | { status: 'failed' };
+
+/** Options of `CoreClient.analyze`. */
+export interface AnalyzeOptions {
+	/** Seed for sampling. */
+	seed?: number;
+	/** Time limit in milliseconds. */
+	timeoutMs?: number;
+}
 
 /**
  * Talks to the core worker and recovers from its failures: if the worker
- * crashes, runs out of memory or reports an internal error, the call resolves
- * to `{ status: 'error', kind: 'internal' }` and the next call starts a fresh
- * worker. The UI never waits on a dead worker.
+ * crashes, runs out of memory, reports an internal error or runs past the
+ * time limit, it is stopped, the call resolves to an error, and the next call
+ * starts a fresh worker. The UI never waits on a dead or stuck worker.
  */
 export class CoreClient {
 	#live: Live | null = null;
@@ -61,17 +84,49 @@ export class CoreClient {
 	}
 
 	/**
-	 * Analyzes a whole file. The buffer is transferred to the worker (not
-	 * copied) and is detached afterwards.
+	 * Starts the worker if needed and returns the core version. Call it early
+	 * so that the worker and the WASM module are loaded before the first file
+	 * arrives. `stopped` means the worker was stopped meanwhile (cancel or
+	 * timeout), which says nothing about whether it works.
 	 */
-	async analyze(buffer: ArrayBuffer, seed = DEFAULT_SEED): Promise<ClientAnalyzeResult> {
+	async version(): Promise<VersionResult> {
+		let live: Live;
+		try {
+			live = this.#live ??= start(this.#connect());
+		} catch {
+			return { status: 'failed' };
+		}
+		let version: string | ClientError;
+		try {
+			version = await Promise.race([
+				live.connection.api.version(),
+				live.connection.failed,
+				live.stopped
+			]);
+		} catch {
+			version = { status: 'error', kind: 'internal' };
+		}
+		if (typeof version === 'string') return { status: 'ok', version };
+		if (version.kind === 'timeout' || version.kind === 'cancelled') return { status: 'stopped' };
+		// Do not keep a worker that could not start; the next call starts a new one.
+		this.#stop(live, 'internal');
+		return { status: 'failed' };
+	}
+
+	/**
+	 * Analyzes a whole file. The buffer is transferred to the worker (not
+	 * copied) and is detached afterwards. Never rejects.
+	 */
+	async analyze(buffer: ArrayBuffer, options: AnalyzeOptions = {}): Promise<ClientAnalyzeResult> {
+		const { seed = DEFAULT_SEED, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
 		let live: Live;
 		try {
 			live = this.#live ??= start(this.#connect());
 		} catch {
 			return { status: 'error', kind: 'internal' };
 		}
-		let result: AnalyzeResult;
+		const timer = setTimeout(() => this.#stop(live, 'timeout'), timeoutMs);
+		let result: AnalyzeResult | ClientError;
 		try {
 			result = await Promise.race([
 				live.connection.api.analyze(transfer(buffer, [buffer]), seed),
@@ -80,12 +135,14 @@ export class CoreClient {
 			]);
 		} catch {
 			result = { status: 'error', kind: 'internal' };
+		} finally {
+			clearTimeout(timer);
 		}
 		if (result.status === 'ok' && !Array.isArray(result.analysis?.specs)) {
 			result = { status: 'error', kind: 'internal' };
 		}
 		if (result.status === 'error') {
-			if (result.kind === 'internal') this.#stop(live);
+			if (result.kind === 'internal') this.#stop(live, 'internal');
 			return result;
 		}
 		const specs = result.analysis.specs.filter(isValidSpec);
@@ -97,37 +154,36 @@ export class CoreClient {
 	}
 
 	/**
-	 * Stops the worker. Calls still waiting on it resolve to an internal
-	 * error; a later call starts a new worker.
+	 * Stops the worker. Calls still waiting on it resolve to `cancelled`; a
+	 * later call starts a new worker.
 	 */
 	terminate(): void {
-		if (this.#live) this.#stop(this.#live);
+		if (this.#live) this.#stop(this.#live, 'cancelled');
 	}
 
-	#stop(live: Live): void {
-		live.stop();
+	#stop(live: Live, kind: ClientErrorKind): void {
+		live.stop(kind);
 		if (this.#live === live) this.#live = null;
 	}
 }
 
-/** A running connection, and a promise that rejects once it is stopped. */
+/** A running connection, and a promise that settles once it is stopped. */
 interface Live {
 	connection: CoreConnection;
-	/** Rejects when `stop` is called, so that pending calls settle. */
-	stopped: Promise<never>;
-	stop(): void;
+	/** Resolves when `stop` is first called, so that pending calls settle. */
+	stopped: Promise<ClientError>;
+	stop(kind: ClientErrorKind): void;
 }
 
 function start(connection: CoreConnection): Live {
-	let reject: (error: Error) => void = () => {};
-	const stopped = new Promise<never>((_, r) => (reject = r));
-	stopped.catch(() => {});
+	let resolve: (error: ClientError) => void = () => {};
+	const stopped = new Promise<ClientError>((r) => (resolve = r));
 	return {
 		connection,
 		stopped,
-		stop: () => {
+		stop: (kind) => {
 			connection.terminate();
-			reject(new Error('The core worker was stopped.'));
+			resolve({ status: 'error', kind });
 		}
 	};
 }

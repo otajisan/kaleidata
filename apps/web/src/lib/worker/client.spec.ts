@@ -26,15 +26,25 @@ const ok = (specs: unknown[]): AnalyzeResult => ({
 });
 
 /** A fake connection whose `analyze` returns `result` (or never settles if it fails). */
-function fakeConnection(behavior: AnalyzeResult | 'crash' | 'reject' | 'hang') {
+function fakeConnection(
+	behavior: AnalyzeResult | 'crash' | 'reject' | 'hang' | 'dead',
+	versionHangs = behavior === 'hang'
+) {
 	let reject: (error: Error) => void = () => {};
 	const failed = new Promise<never>((_, r) => (reject = r));
 	failed.catch(() => {});
 	const state = { terminated: false };
 	const api = {
-		version: () => Promise.resolve('0.0.0'),
+		version: () => {
+			if (versionHangs) return new Promise<never>(() => {});
+			if (behavior === 'dead') {
+				reject(new Error('worker died'));
+				return new Promise<never>(() => {});
+			}
+			return Promise.resolve('0.0.0');
+		},
 		analyze: async () => {
-			if (behavior === 'crash') {
+			if (behavior === 'crash' || behavior === 'dead') {
 				reject(new Error('worker died'));
 				return new Promise<never>(() => {});
 			}
@@ -129,7 +139,7 @@ describe('CoreClient', () => {
 		const { client } = clientWith(hanging.connection);
 		const pending = client.analyze(new ArrayBuffer(1));
 		client.terminate();
-		await expect(pending).resolves.toEqual({ status: 'error', kind: 'internal' });
+		await expect(pending).resolves.toEqual({ status: 'error', kind: 'cancelled' });
 		expect(hanging.state.terminated).toBe(true);
 	});
 
@@ -141,5 +151,66 @@ describe('CoreClient', () => {
 			status: 'error',
 			kind: 'internal'
 		});
+	});
+
+	it('stops a worker that runs past the time limit', async () => {
+		const hanging = fakeConnection('hang');
+		const { client, started } = clientWith(hanging.connection, fakeConnection(ok([])).connection);
+		await expect(client.analyze(new ArrayBuffer(1), { timeoutMs: 10 })).resolves.toEqual({
+			status: 'error',
+			kind: 'timeout'
+		});
+		expect(hanging.state.terminated).toBe(true);
+		await client.analyze(new ArrayBuffer(1));
+		expect(started.count).toBe(2);
+	});
+
+	it('starts the worker for the version and reuses it for analysis', async () => {
+		const { client, started } = clientWith(fakeConnection(ok([])).connection);
+		await expect(client.version()).resolves.toEqual({ status: 'ok', version: '0.0.0' });
+		await client.analyze(new ArrayBuffer(1));
+		expect(started.count).toBe(1);
+	});
+
+	it('returns null for the version when the worker fails', async () => {
+		const client = new CoreClient(() => {
+			throw new Error('blocked');
+		});
+		await expect(client.version()).resolves.toEqual({ status: 'failed' });
+	});
+
+	it('reports a version request cut short by a cancel as stopped, not failed', async () => {
+		const hanging = fakeConnection('hang');
+		const { client } = clientWith(hanging.connection);
+		const pending = client.version();
+		client.terminate();
+		await expect(pending).resolves.toEqual({ status: 'stopped' });
+	});
+
+	it('reports a version request cut short by a timeout as stopped', async () => {
+		const hanging = fakeConnection('hang');
+		const { client } = clientWith(hanging.connection, fakeConnection(ok([])).connection);
+		const pending = client.version();
+		await client.analyze(new ArrayBuffer(1), { timeoutMs: 10 });
+		await expect(pending).resolves.toEqual({ status: 'stopped' });
+	});
+
+	it('reports a version request cut short by an internal error as failed', async () => {
+		const broken = fakeConnection({ status: 'error', kind: 'internal' }, true);
+		const { client } = clientWith(broken.connection);
+		const pending = client.version();
+		await client.analyze(new ArrayBuffer(1));
+		await expect(pending).resolves.toEqual({ status: 'failed' });
+	});
+
+	it('drops a worker that fails to start, so the next call starts a new one', async () => {
+		const dead = fakeConnection('dead');
+		const fresh = fakeConnection(ok([table]));
+		const { client, started } = clientWith(dead.connection, fresh.connection);
+		await expect(client.version()).resolves.toEqual({ status: 'failed' });
+		expect(dead.state.terminated).toBe(true);
+		const result = await client.analyze(new ArrayBuffer(1));
+		expect(result.status).toBe('ok');
+		expect(started.count).toBe(2);
 	});
 });
