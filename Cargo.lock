@@ -213,6 +213,8 @@ name = "kaleidata-wasm"
 version = "0.0.0"
 dependencies = [
  "kaleidata-core",
+ "serde",
+ "serde_json",
  "wasm-bindgen",
 ]
 

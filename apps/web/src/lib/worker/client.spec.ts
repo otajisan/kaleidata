@@ -1,0 +1,145 @@
+import type { Remote } from 'comlink';
+import { describe, expect, it } from 'vitest';
+import { SPEC_VERSION, type Analysis, type ChartSpec } from '../spec';
+import { CoreClient, type CoreConnection } from './client';
+import type { AnalyzeResult, CoreApi } from './core-api';
+
+const table: ChartSpec = {
+	spec_version: SPEC_VERSION,
+	kind: 'table',
+	encodings: [],
+	data: { fields: ['a'], columns: [[1]] }
+};
+
+const analysis = (specs: unknown[]): Analysis => ({
+	format: { type: 'json' },
+	schema: { row_count: 1, columns: [] },
+	specs: specs as ChartSpec[],
+	rejected: []
+});
+
+const ok = (specs: unknown[]): AnalyzeResult => ({
+	status: 'ok',
+	encoding: 'utf-8',
+	hasInvalidBytes: false,
+	analysis: analysis(specs)
+});
+
+/** A fake connection whose `analyze` returns `result` (or never settles if it fails). */
+function fakeConnection(behavior: AnalyzeResult | 'crash' | 'reject' | 'hang') {
+	let reject: (error: Error) => void = () => {};
+	const failed = new Promise<never>((_, r) => (reject = r));
+	failed.catch(() => {});
+	const state = { terminated: false };
+	const api = {
+		version: () => Promise.resolve('0.0.0'),
+		analyze: async () => {
+			if (behavior === 'crash') {
+				reject(new Error('worker died'));
+				return new Promise<never>(() => {});
+			}
+			if (behavior === 'reject') throw new Error('secret detail');
+			if (behavior === 'hang') return new Promise<never>(() => {});
+			return behavior;
+		}
+	} satisfies CoreApi;
+	const connection: CoreConnection = {
+		// The fake implements the same methods; Comlink's proxy type adds nothing used here.
+		api: api as unknown as Remote<CoreApi>,
+		failed,
+		terminate: () => (state.terminated = true)
+	};
+	return { connection, state };
+}
+
+/** A client that hands out the given connections in order and counts them. */
+function clientWith(...connections: CoreConnection[]) {
+	const started = { count: 0 };
+	const client = new CoreClient(() => {
+		const next = connections[started.count++];
+		if (!next) throw new Error('no more connections');
+		return next;
+	});
+	return { client, started };
+}
+
+describe('CoreClient', () => {
+	it('returns the analysis and reuses the worker', async () => {
+		const { connection } = fakeConnection(ok([table]));
+		const { client, started } = clientWith(connection);
+		const first = await client.analyze(new ArrayBuffer(1));
+		await client.analyze(new ArrayBuffer(1));
+		expect(first).toEqual({ ...ok([table]), droppedSpecs: 0 });
+		expect(started.count).toBe(1);
+	});
+
+	it('drops specs that fail the UI-side check', async () => {
+		const bad = { ...table, spec_version: 99 };
+		const { client } = clientWith(fakeConnection(ok([table, bad])).connection);
+		const result = await client.analyze(new ArrayBuffer(1));
+		expect(result.status === 'ok' && result.analysis.specs).toEqual([table]);
+		expect(result.status === 'ok' && result.droppedSpecs).toBe(1);
+	});
+
+	it('passes read errors through without restarting the worker', async () => {
+		const { connection, state } = fakeConnection({ status: 'error', kind: 'empty_input' });
+		const { client } = clientWith(connection);
+		await expect(client.analyze(new ArrayBuffer(0))).resolves.toEqual({
+			status: 'error',
+			kind: 'empty_input'
+		});
+		expect(state.terminated).toBe(false);
+	});
+
+	it.each(['crash', 'reject'] as const)(
+		'recovers when the worker fails (%s) by starting a new one',
+		async (failure) => {
+			const dead = fakeConnection(failure);
+			const fresh = fakeConnection(ok([table]));
+			const { client, started } = clientWith(dead.connection, fresh.connection);
+			await expect(client.analyze(new ArrayBuffer(1))).resolves.toEqual({
+				status: 'error',
+				kind: 'internal'
+			});
+			expect(dead.state.terminated).toBe(true);
+			const next = await client.analyze(new ArrayBuffer(1));
+			expect(next.status).toBe('ok');
+			expect(started.count).toBe(2);
+		}
+	);
+
+	it('restarts the worker after an internal error', async () => {
+		const broken = fakeConnection({ status: 'error', kind: 'internal' });
+		const { client } = clientWith(broken.connection, fakeConnection(ok([])).connection);
+		await client.analyze(new ArrayBuffer(1));
+		expect(broken.state.terminated).toBe(true);
+	});
+
+	it('treats a malformed result as an internal error', async () => {
+		const malformed = { status: 'ok', analysis: {} } as unknown as AnalyzeResult;
+		const { client } = clientWith(fakeConnection(malformed).connection);
+		await expect(client.analyze(new ArrayBuffer(1))).resolves.toEqual({
+			status: 'error',
+			kind: 'internal'
+		});
+	});
+
+	it('settles pending calls when the worker is stopped', async () => {
+		const hanging = fakeConnection('hang');
+		const { client } = clientWith(hanging.connection);
+		const pending = client.analyze(new ArrayBuffer(1));
+		client.terminate();
+		await expect(pending).resolves.toEqual({ status: 'error', kind: 'internal' });
+		expect(hanging.state.terminated).toBe(true);
+	});
+
+	it('reports an internal error when the worker cannot be started', async () => {
+		const client = new CoreClient(() => {
+			throw new Error('blocked');
+		});
+		await expect(client.analyze(new ArrayBuffer(1))).resolves.toEqual({
+			status: 'error',
+			kind: 'internal'
+		});
+	});
+});

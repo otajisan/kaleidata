@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import { isValidSpec, SPEC_VERSION, type ChartSpec } from './spec';
+
+const bar = (): ChartSpec => ({
+	spec_version: SPEC_VERSION,
+	kind: 'bar',
+	encodings: [
+		{ channel: 'x', field: 0, measure: 'nominal' },
+		{ channel: 'y', field: 1, measure: 'quantitative', aggregate: 'count' }
+	],
+	data: {
+		fields: ['k', 'count'],
+		columns: [
+			['a', 'b'],
+			[1, null]
+		]
+	}
+});
+
+/** A spec whose parts may be set to anything, to build broken specs. */
+interface Loose {
+	spec_version: unknown;
+	kind: unknown;
+	encodings: Partial<Record<'channel' | 'field' | 'measure' | 'aggregate', unknown>>[];
+	data: { fields: unknown[]; columns: unknown[][] };
+}
+
+/** Applies `change` to a fresh, valid spec and returns it as untyped data. */
+const broken = (change: (spec: Loose) => void): unknown => {
+	const spec: Loose = structuredClone(bar());
+	change(spec);
+	return spec;
+};
+
+describe('isValidSpec', () => {
+	it('accepts a valid spec', () => {
+		expect(isValidSpec(bar())).toBe(true);
+	});
+
+	it('accepts a table with no encodings and no rows', () => {
+		expect(
+			isValidSpec({
+				spec_version: SPEC_VERSION,
+				kind: 'table',
+				encodings: [],
+				data: { fields: ['a'], columns: [[]] }
+			})
+		).toBe(true);
+	});
+
+	it.each([
+		['another version', (s: Loose) => (s.spec_version = 2)],
+		['an unknown kind', (s: Loose) => (s.kind = 'radar')],
+		['an encoding beyond the fields', (s: Loose) => (s.encodings[1].field = 2)],
+		['a fractional field index', (s: Loose) => (s.encodings[1].field = 0.5)],
+		['an unknown channel', (s: Loose) => (s.encodings[0].channel = 'z')],
+		['an unknown aggregate', (s: Loose) => (s.encodings[1].aggregate = 'p99')],
+		['fewer columns than fields', (s: Loose) => s.data.columns.pop()],
+		['columns of different lengths', (s: Loose) => s.data.columns[1].push(3)],
+		['a non-finite number', (s: Loose) => (s.data.columns[1][0] = Infinity)],
+		['an object as a value', (s: Loose) => (s.data.columns[0][0] = {})],
+		['a non-text field name', (s: Loose) => (s.data.fields[0] = 1)]
+	])('rejects %s', (_, change) => {
+		expect(isValidSpec(broken(change))).toBe(false);
+	});
+
+	it('rejects values that are not specs', () => {
+		expect(isValidSpec(null)).toBe(false);
+		expect(isValidSpec([])).toBe(false);
+		expect(isValidSpec('bar')).toBe(false);
+	});
+});

@@ -1,10 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initSync } from '#wasm';
+import { isValidSpec } from '../spec';
 import { createCoreApi } from './core-api';
 
 // Requires `pnpm build:wasm` to have generated the bindings.
 const wasmUrl = new URL('../../../generated/wasm/kaleidata_wasm_bg.wasm', import.meta.url);
+
+/** Reads a synthetic fixture into a fresh ArrayBuffer, as `File.arrayBuffer()` would. */
+const fixture = (path: string): ArrayBuffer => {
+	const bytes = readFileSync(new URL(`../../../../../fixtures/${path}`, import.meta.url));
+	return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+};
 
 describe('createCoreApi', () => {
 	// Each test must work on its own, so initialize WASM here rather than in a test.
@@ -19,7 +26,7 @@ describe('createCoreApi', () => {
 
 	it('rejects when initialization fails', async () => {
 		const api = createCoreApi(Promise.reject(new Error('init failed')));
-		await expect(api.version()).rejects.toThrow('init failed');
+		await expect(api.version()).rejects.toThrow('The core failed to start.');
 	});
 
 	it('waits for initialization before calling into WASM', async () => {
@@ -35,5 +42,67 @@ describe('createCoreApi', () => {
 		expect(settled).toBe(false);
 		resolveReady();
 		await expect(pending).resolves.toMatch(/^\d+\.\d+\.\d+/);
+	});
+
+	it('analyzes a CSV file into valid chart specs', async () => {
+		const result = await createCoreApi(Promise.resolve()).analyze(fixture('csv/sales.csv'), 1);
+		expect(result.status).toBe('ok');
+		if (result.status !== 'ok') return;
+		expect(result.encoding).toBe('utf-8');
+		expect(result.analysis.format).toEqual({
+			type: 'delimited',
+			delimiter: 'comma',
+			has_header: true
+		});
+		expect(result.analysis.schema.columns.map((c) => c.name)).toEqual([
+			'region',
+			'product',
+			'units',
+			'price',
+			'date'
+		]);
+		const kinds = new Set(result.analysis.specs.map((s) => s.kind));
+		expect([...kinds]).toEqual(['table', 'bar', 'line', 'scatter', 'pie', 'heatmap']);
+		expect(result.analysis.specs.every(isValidSpec)).toBe(true);
+	});
+
+	it('decodes Shift_JIS before reading', async () => {
+		const result = await createCoreApi(Promise.resolve()).analyze(
+			fixture('encoding/shift_jis.csv'),
+			1
+		);
+		expect(result.status).toBe('ok');
+		if (result.status !== 'ok') return;
+		expect(result.encoding).toBe('shift_jis');
+		expect(result.hasInvalidBytes).toBe(false);
+		expect(result.analysis.schema.columns[0]?.name).toBe('地域');
+	});
+
+	it('reads JSON', async () => {
+		const result = await createCoreApi(Promise.resolve()).analyze(fixture('json/objects.json'), 1);
+		expect(result.status).toBe('ok');
+		if (result.status !== 'ok') return;
+		expect(result.analysis.format).toEqual({ type: 'json' });
+		expect(result.analysis.specs.length).toBeGreaterThan(0);
+	});
+
+	it('returns the error kind only for unreadable input', async () => {
+		const api = createCoreApi(Promise.resolve());
+		await expect(api.analyze(new ArrayBuffer(0), 1)).resolves.toEqual({
+			status: 'error',
+			kind: 'empty_input'
+		});
+		const broken = new TextEncoder().encode('[{"secret": ');
+		await expect(api.analyze(broken.buffer, 1)).resolves.toEqual({
+			status: 'error',
+			kind: 'invalid_json'
+		});
+	});
+
+	it('reports an internal error instead of rejecting, and stays broken', async () => {
+		const api = createCoreApi(Promise.reject(new Error('secret detail')));
+		const internal = { status: 'error', kind: 'internal' };
+		await expect(api.analyze(fixture('csv/sales.csv'), 1)).resolves.toEqual(internal);
+		await expect(api.analyze(fixture('csv/sales.csv'), 1)).resolves.toEqual(internal);
 	});
 });
