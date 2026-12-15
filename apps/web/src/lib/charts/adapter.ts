@@ -1,0 +1,234 @@
+/**
+ * Adapter from ChartSpec (ADR-0004) to ECharts options (ADR-0003).
+ *
+ * Pure functions: they take a validated spec and return an option object, so
+ * they are tested without a DOM. Column names and values are untrusted text:
+ * they are passed to ECharts only as data and plain labels, never inside a
+ * formatter template or HTML, and tooltips use rich text (drawn on the
+ * canvas), not HTML.
+ */
+
+import type {
+	BarSeriesOption,
+	HeatmapSeriesOption,
+	LineSeriesOption,
+	PieSeriesOption,
+	ScatterSeriesOption
+} from 'echarts/charts';
+import type {
+	GridComponentOption,
+	TooltipComponentOption,
+	VisualMapComponentOption
+} from 'echarts/components';
+import type { ComposeOption } from 'echarts/core';
+import type { Aggregate, Channel, ChartKind, ChartSpec, Value } from '../spec';
+
+/** ECharts option made only of the parts registered in `echarts.ts`. */
+export type ChartOption = ComposeOption<
+	| BarSeriesOption
+	| LineSeriesOption
+	| ScatterSeriesOption
+	| PieSeriesOption
+	| HeatmapSeriesOption
+	| GridComponentOption
+	| TooltipComponentOption
+	| VisualMapComponentOption
+>;
+
+export const KIND_LABELS: Record<ChartKind, string> = {
+	table: 'テーブル',
+	bar: '棒グラフ',
+	line: '折れ線グラフ',
+	scatter: '散布図',
+	pie: '円グラフ',
+	heatmap: 'ヒートマップ'
+};
+
+const AGGREGATE_LABELS: Record<Aggregate, string> = {
+	count: '件数',
+	sum: '合計',
+	mean: '平均',
+	min: '最小',
+	max: '最大'
+};
+
+/** Label shown for a missing value. */
+export const MISSING_LABEL = '（欠損）';
+
+/** Turns a cell into a category label. */
+export function label(value: Value): string {
+	if (value === null) return MISSING_LABEL;
+	return String(value);
+}
+
+/** Turns a cell into a number for a value axis; anything else is a gap. */
+function numeric(value: Value): number | null {
+	return typeof value === 'number' ? value : null;
+}
+
+function field(spec: ChartSpec, channel: Channel): number {
+	const encoding = spec.encodings.find((e) => e.channel === channel);
+	if (!encoding) throw new Error(`The spec has no ${channel} encoding.`);
+	return encoding.field;
+}
+
+function column(spec: ChartSpec, channel: Channel): Value[] {
+	return spec.data.columns[field(spec, channel)] ?? [];
+}
+
+function fieldName(spec: ChartSpec, channel: Channel): string {
+	return spec.data.fields[field(spec, channel)] ?? '';
+}
+
+/** Axis or value name with the aggregate, for example "units（合計）". */
+function measureName(spec: ChartSpec, channel: Channel): string {
+	const encoding = spec.encodings.find((e) => e.channel === channel);
+	const name = fieldName(spec, channel);
+	if (!encoding?.aggregate) return name;
+	if (encoding.aggregate === 'count') return AGGREGATE_LABELS.count;
+	return `${name}（${AGGREGATE_LABELS[encoding.aggregate]}）`;
+}
+
+/** Title of a card, for example "棒グラフ: product × units（合計）". Plain text. */
+export function describe(spec: ChartSpec): string {
+	const kind = KIND_LABELS[spec.kind];
+	switch (spec.kind) {
+		case 'table':
+			return `${kind}（${spec.data.fields.length} 列）`;
+		case 'pie':
+			return `${kind}: ${fieldName(spec, 'color')} × ${measureName(spec, 'theta')}`;
+		case 'heatmap':
+			return `${kind}: ${fieldName(spec, 'x')} × ${fieldName(spec, 'y')}（件数）`;
+		default:
+			return `${kind}: ${fieldName(spec, 'x')} × ${measureName(spec, 'y')}`;
+	}
+}
+
+// Shared parts. Rich-text tooltips are drawn on the canvas, so no HTML is built.
+const tooltip = (trigger: 'item' | 'axis'): TooltipComponentOption => ({
+	trigger,
+	renderMode: 'richText',
+	confine: true
+});
+const grid: GridComponentOption = { containLabel: true, left: 8, right: 16, top: 32, bottom: 8 };
+const base = { animation: false, grid };
+
+function bar(spec: ChartSpec): ChartOption {
+	return {
+		...base,
+		tooltip: tooltip('axis'),
+		xAxis: {
+			type: 'category',
+			name: fieldName(spec, 'x'),
+			data: column(spec, 'x').map(label)
+		},
+		yAxis: { type: 'value', name: measureName(spec, 'y') },
+		series: [{ type: 'bar', name: measureName(spec, 'y'), data: column(spec, 'y').map(numeric) }]
+	};
+}
+
+function line(spec: ChartSpec): ChartOption {
+	const ys = column(spec, 'y');
+	// Dates arrive as ISO 8601 text, which a time axis understands.
+	const data = column(spec, 'x').map((x, i) => [label(x), numeric(ys[i] ?? null)]);
+	return {
+		...base,
+		tooltip: tooltip('axis'),
+		xAxis: { type: 'time', name: fieldName(spec, 'x') },
+		yAxis: { type: 'value', name: measureName(spec, 'y'), scale: true },
+		series: [{ type: 'line', name: measureName(spec, 'y'), data, showSymbol: data.length <= 100 }]
+	};
+}
+
+function scatter(spec: ChartSpec): ChartOption {
+	const ys = column(spec, 'y');
+	const data = column(spec, 'x').map((x, i) => [numeric(x), numeric(ys[i] ?? null)]);
+	return {
+		...base,
+		tooltip: tooltip('item'),
+		xAxis: { type: 'value', name: fieldName(spec, 'x'), scale: true },
+		yAxis: { type: 'value', name: fieldName(spec, 'y'), scale: true },
+		series: [{ type: 'scatter', data, symbolSize: data.length > 1000 ? 3 : 6 }]
+	};
+}
+
+function pie(spec: ChartSpec): ChartOption {
+	const values = column(spec, 'theta');
+	return {
+		animation: false,
+		tooltip: tooltip('item'),
+		series: [
+			{
+				type: 'pie',
+				name: measureName(spec, 'theta'),
+				radius: '65%',
+				data: column(spec, 'color').map((name, i) => ({
+					name: label(name),
+					value: numeric(values[i] ?? null) ?? 0
+				}))
+			}
+		]
+	};
+}
+
+/** Distinct labels in order of first appearance, and the index of each. */
+function categories(values: Value[]): { names: string[]; index: Map<string, number> } {
+	const index = new Map<string, number>();
+	for (const value of values) {
+		const name = label(value);
+		if (!index.has(name)) index.set(name, index.size);
+	}
+	return { names: [...index.keys()], index };
+}
+
+function heatmap(spec: ChartSpec): ChartOption {
+	const xs = column(spec, 'x');
+	const ys = column(spec, 'y');
+	const counts = column(spec, 'color');
+	const x = categories(xs);
+	const y = categories(ys);
+	const data = xs.map((value, i) => [
+		x.index.get(label(value)) ?? 0,
+		y.index.get(label(ys[i] ?? null)) ?? 0,
+		numeric(counts[i] ?? null) ?? 0
+	]);
+	const max = Math.max(1, ...data.map((d) => d[2] ?? 0));
+	return {
+		animation: false,
+		grid: { ...grid, bottom: 48 },
+		tooltip: tooltip('item'),
+		xAxis: { type: 'category', name: fieldName(spec, 'x'), data: x.names },
+		yAxis: { type: 'category', name: fieldName(spec, 'y'), data: y.names },
+		visualMap: {
+			min: 0,
+			max,
+			calculable: false,
+			orient: 'horizontal',
+			left: 'center',
+			bottom: 0,
+			itemHeight: 120
+		},
+		series: [{ type: 'heatmap', name: AGGREGATE_LABELS.count, data }]
+	};
+}
+
+/**
+ * Builds the ECharts option for a validated spec, or `null` for a table
+ * (tables are rendered as HTML tables, not by ECharts).
+ */
+export function toOption(spec: ChartSpec): ChartOption | null {
+	switch (spec.kind) {
+		case 'table':
+			return null;
+		case 'bar':
+			return bar(spec);
+		case 'line':
+			return line(spec);
+		case 'scatter':
+			return scatter(spec);
+		case 'pie':
+			return pie(spec);
+		case 'heatmap':
+			return heatmap(spec);
+	}
+}

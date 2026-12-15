@@ -7,6 +7,8 @@ const fixture = (path: string) => new URL(`../../../../fixtures/${path}`, import
 async function open(page: Page) {
 	await page.goto('/');
 	await expect(page.getByTestId('core-status')).toHaveText(/^kaleidata-core /);
+	// The chart library is preloaded after start-up; let it finish.
+	await page.waitForLoadState('networkidle');
 }
 
 /** Records every request made from now on, including those from workers. */
@@ -40,10 +42,8 @@ test('dropping a CSV file lists charts without any network request', async ({ pa
 	await drop(page, 'csv/sales.csv', 'sales.csv');
 
 	await expect(page.getByTestId('load-summary')).toContainText('5 列');
-	await expect(page.getByTestId('spec-list').getByRole('listitem').first()).toContainText(
-		'テーブル'
-	);
-	await expect(page.getByTestId('spec-list')).toContainText('散布図');
+	await expect(page.getByTestId('chart-card').first()).toContainText('テーブル');
+	await expect(page.getByTestId('gallery')).toContainText('散布図');
 	expect(requests.map((r) => r.url())).toEqual([]);
 });
 
@@ -56,7 +56,7 @@ test('choosing a TSV file with the picker lists charts', async ({ page }) => {
 	await (await chooser).setFiles(fixture('csv/sales.tsv').pathname);
 
 	await expect(page.getByTestId('load-summary')).toContainText('sales.tsv');
-	await expect(page.getByTestId('spec-list')).toContainText('棒グラフ');
+	await expect(page.getByTestId('gallery')).toContainText('棒グラフ');
 	expect(requests.map((r) => r.url())).toEqual([]);
 });
 
@@ -68,14 +68,14 @@ test('the picker can be opened with the keyboard', async ({ page }) => {
 	await (await chooser).setFiles(fixture('json/objects.json').pathname);
 
 	await expect(page.getByTestId('load-summary')).toContainText('objects.json');
-	await expect(page.getByTestId('spec-list').getByRole('listitem')).not.toHaveCount(0);
+	await expect(page.getByTestId('chart-card')).not.toHaveCount(0);
 });
 
 test('a Shift_JIS file is decoded', async ({ page }) => {
 	await open(page);
 	await drop(page, 'encoding/shift_jis.csv', 'shift_jis.csv');
 	await expect(page.getByTestId('load-summary')).toContainText('4 列');
-	await expect(page.getByTestId('spec-list')).toContainText('地域');
+	await expect(page.getByTestId('gallery')).toContainText('地域');
 });
 
 test('an unsupported file type is refused with a message', async ({ page }) => {

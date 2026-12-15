@@ -1,0 +1,187 @@
+import { describe as group, expect, it } from 'vitest';
+import { SPEC_VERSION, type ChartSpec, type Encoding, type Value } from '../spec';
+import { describe, label, MISSING_LABEL, toOption } from './adapter';
+
+const spec = (
+	kind: ChartSpec['kind'],
+	encodings: Encoding[],
+	fields: string[],
+	columns: Value[][]
+): ChartSpec => ({ spec_version: SPEC_VERSION, kind, encodings, data: { fields, columns } });
+
+// Field names that would be dangerous if interpreted as HTML or as a template.
+const HOSTILE = '<img src=x onerror=alert(1)> {b} {a|x}';
+
+const bar = spec(
+	'bar',
+	[
+		{ channel: 'x', field: 0, measure: 'nominal' },
+		{ channel: 'y', field: 1, measure: 'quantitative', aggregate: 'sum' }
+	],
+	[HOSTILE, 'units'],
+	[
+		['a', null, true],
+		[3, 4.5, null]
+	]
+);
+
+/** Options are plain data; JSON round trips prove there are no functions. */
+const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
+
+group('toOption', () => {
+	it('renders a table as HTML, not ECharts', () => {
+		expect(toOption(spec('table', [], ['a'], [[1]]))).toBeNull();
+	});
+
+	it('maps a bar spec to a category axis and bars', () => {
+		const option = toOption(bar);
+		expect(option).toMatchObject({
+			xAxis: { type: 'category', name: HOSTILE, data: ['a', MISSING_LABEL, 'true'] },
+			yAxis: { type: 'value', name: 'units（合計）' },
+			series: [{ type: 'bar', data: [3, 4.5, null] }],
+			tooltip: { renderMode: 'richText' }
+		});
+	});
+
+	it('maps a line spec to a time axis with gaps for missing values', () => {
+		const option = toOption(
+			spec(
+				'line',
+				[
+					{ channel: 'x', field: 0, measure: 'temporal' },
+					{ channel: 'y', field: 1, measure: 'quantitative', aggregate: 'mean' }
+				],
+				['date', 'price'],
+				[
+					['2024-01-03', '2024-01-04'],
+					[1.5, null]
+				]
+			)
+		);
+		expect(option).toMatchObject({
+			xAxis: { type: 'time', name: 'date' },
+			yAxis: { name: 'price（平均）' },
+			series: [
+				{
+					type: 'line',
+					data: [
+						['2024-01-03', 1.5],
+						['2024-01-04', null]
+					]
+				}
+			]
+		});
+	});
+
+	it('maps a scatter spec to value pairs', () => {
+		const option = toOption(
+			spec(
+				'scatter',
+				[
+					{ channel: 'x', field: 0, measure: 'quantitative' },
+					{ channel: 'y', field: 1, measure: 'quantitative' }
+				],
+				['x', 'y'],
+				[
+					[1, 2],
+					[3, 4]
+				]
+			)
+		);
+		expect(option).toMatchObject({
+			xAxis: { type: 'value', name: 'x' },
+			yAxis: { type: 'value', name: 'y' },
+			series: [
+				{
+					type: 'scatter',
+					data: [
+						[1, 3],
+						[2, 4]
+					]
+				}
+			]
+		});
+	});
+
+	it('maps a pie spec to named slices', () => {
+		const option = toOption(
+			spec(
+				'pie',
+				[
+					{ channel: 'color', field: 0, measure: 'nominal' },
+					{ channel: 'theta', field: 1, measure: 'quantitative', aggregate: 'count' }
+				],
+				['region', 'count'],
+				[
+					['North', null],
+					[2, 1]
+				]
+			)
+		);
+		expect(option).toMatchObject({
+			series: [
+				{
+					type: 'pie',
+					name: '件数',
+					data: [
+						{ name: 'North', value: 2 },
+						{ name: MISSING_LABEL, value: 1 }
+					]
+				}
+			]
+		});
+	});
+
+	it('maps a heatmap spec to category indexes and counts', () => {
+		const option = toOption(
+			spec(
+				'heatmap',
+				[
+					{ channel: 'x', field: 0, measure: 'nominal' },
+					{ channel: 'y', field: 1, measure: 'nominal' },
+					{ channel: 'color', field: 2, measure: 'quantitative', aggregate: 'count' }
+				],
+				['region', 'product', 'count'],
+				[
+					['N', 'N', 'S'],
+					['a', 'b', 'a'],
+					[2, 1, 5]
+				]
+			)
+		);
+		expect(option).toMatchObject({
+			xAxis: { type: 'category', data: ['N', 'S'] },
+			yAxis: { type: 'category', data: ['a', 'b'] },
+			visualMap: { min: 0, max: 5 },
+			series: [
+				{
+					type: 'heatmap',
+					data: [
+						[0, 0, 2],
+						[0, 1, 1],
+						[1, 0, 5]
+					]
+				}
+			]
+		});
+	});
+
+	it('uses no formatter functions or templates, so data is never markup', () => {
+		const option = toOption(bar);
+		expect(json(option)).toEqual(option);
+		expect(JSON.stringify(option)).not.toContain('formatter');
+	});
+});
+
+group('describe', () => {
+	it('titles a chart with its fields and aggregate as plain text', () => {
+		expect(describe(bar)).toBe(`棒グラフ: ${HOSTILE} × units（合計）`);
+		expect(describe(spec('table', [], ['a', 'b'], [[], []]))).toBe('テーブル（2 列）');
+	});
+});
+
+group('label', () => {
+	it('turns cells into labels', () => {
+		expect([null, 1.5, false, 'x'].map(label)).toEqual([MISSING_LABEL, '1.5', 'false', 'x']);
+	});
+});
