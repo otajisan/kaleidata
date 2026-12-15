@@ -90,18 +90,27 @@ export class CoreClient {
 	 * timeout), which says nothing about whether it works.
 	 */
 	async version(): Promise<VersionResult> {
+		let live: Live;
 		try {
-			const live = (this.#live ??= start(this.#connect()));
-			const version = await Promise.race([
+			live = this.#live ??= start(this.#connect());
+		} catch {
+			return { status: 'failed' };
+		}
+		let version: string | ClientError;
+		try {
+			version = await Promise.race([
 				live.connection.api.version(),
 				live.connection.failed,
 				live.stopped
 			]);
-			if (typeof version === 'string') return { status: 'ok', version };
-			return version.kind === 'internal' ? { status: 'failed' } : { status: 'stopped' };
 		} catch {
-			return { status: 'failed' };
+			version = { status: 'error', kind: 'internal' };
 		}
+		if (typeof version === 'string') return { status: 'ok', version };
+		if (version.kind === 'timeout' || version.kind === 'cancelled') return { status: 'stopped' };
+		// Do not keep a worker that could not start; the next call starts a new one.
+		this.#stop(live, 'internal');
+		return { status: 'failed' };
 	}
 
 	/**

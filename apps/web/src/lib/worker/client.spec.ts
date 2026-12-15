@@ -26,15 +26,25 @@ const ok = (specs: unknown[]): AnalyzeResult => ({
 });
 
 /** A fake connection whose `analyze` returns `result` (or never settles if it fails). */
-function fakeConnection(behavior: AnalyzeResult | 'crash' | 'reject' | 'hang') {
+function fakeConnection(
+	behavior: AnalyzeResult | 'crash' | 'reject' | 'hang' | 'dead',
+	versionHangs = behavior === 'hang'
+) {
 	let reject: (error: Error) => void = () => {};
 	const failed = new Promise<never>((_, r) => (reject = r));
 	failed.catch(() => {});
 	const state = { terminated: false };
 	const api = {
-		version: () => (behavior === 'hang' ? new Promise<never>(() => {}) : Promise.resolve('0.0.0')),
+		version: () => {
+			if (versionHangs) return new Promise<never>(() => {});
+			if (behavior === 'dead') {
+				reject(new Error('worker died'));
+				return new Promise<never>(() => {});
+			}
+			return Promise.resolve('0.0.0');
+		},
 		analyze: async () => {
-			if (behavior === 'crash') {
+			if (behavior === 'crash' || behavior === 'dead') {
 				reject(new Error('worker died'));
 				return new Promise<never>(() => {});
 			}
@@ -175,5 +185,32 @@ describe('CoreClient', () => {
 		const pending = client.version();
 		client.terminate();
 		await expect(pending).resolves.toEqual({ status: 'stopped' });
+	});
+
+	it('reports a version request cut short by a timeout as stopped', async () => {
+		const hanging = fakeConnection('hang');
+		const { client } = clientWith(hanging.connection, fakeConnection(ok([])).connection);
+		const pending = client.version();
+		await client.analyze(new ArrayBuffer(1), { timeoutMs: 10 });
+		await expect(pending).resolves.toEqual({ status: 'stopped' });
+	});
+
+	it('reports a version request cut short by an internal error as failed', async () => {
+		const broken = fakeConnection({ status: 'error', kind: 'internal' }, true);
+		const { client } = clientWith(broken.connection);
+		const pending = client.version();
+		await client.analyze(new ArrayBuffer(1));
+		await expect(pending).resolves.toEqual({ status: 'failed' });
+	});
+
+	it('drops a worker that fails to start, so the next call starts a new one', async () => {
+		const dead = fakeConnection('dead');
+		const fresh = fakeConnection(ok([table]));
+		const { client, started } = clientWith(dead.connection, fresh.connection);
+		await expect(client.version()).resolves.toEqual({ status: 'failed' });
+		expect(dead.state.terminated).toBe(true);
+		const result = await client.analyze(new ArrayBuffer(1));
+		expect(result.status).toBe('ok');
+		expect(started.count).toBe(2);
 	});
 });
