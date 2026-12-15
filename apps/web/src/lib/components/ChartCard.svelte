@@ -5,6 +5,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { describe, KIND_LABELS, toOption, type ChartOption } from '../charts/adapter';
+	import { dataUrlToBlob, downloadBlob, imageFileName } from '../export';
 	import type { ChartSpec } from '../spec';
 	import TableView from './TableView.svelte';
 
@@ -18,6 +19,9 @@
 	let canvasHost: HTMLDivElement | undefined = $state();
 	let visible = $state(false);
 	let failed = $state(false);
+	/** Makes a PNG of the drawn chart; set only while a chart is drawn. */
+	let renderPng: (() => string) | null = $state(null);
+	let saveFailed = $state(false);
 
 	// The spec passed isValidSpec, so these should not throw; if they do, only
 	// this card shows a failure.
@@ -63,7 +67,10 @@
 				}
 				const resize = new ResizeObserver(() => chart.resize());
 				resize.observe(host);
+				renderPng = () => chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#fff' });
 				dispose = () => {
+					renderPng = null;
+					saveFailed = false;
 					resize.disconnect();
 					chart.dispose();
 				};
@@ -76,10 +83,35 @@
 			dispose();
 		};
 	});
+
+	function savePng() {
+		if (!renderPng) return;
+		try {
+			downloadBlob(dataUrlToBlob(renderPng()), imageFileName(spec));
+			saveFailed = false;
+		} catch {
+			saveFailed = true;
+		}
+	}
 </script>
 
 <article class="card" bind:this={card} data-testid="chart-card" data-kind={spec.kind}>
-	<h3>{title}</h3>
+	<header>
+		<h3>{title}</h3>
+		{#if spec.kind !== 'table'}
+			<button
+				type="button"
+				disabled={!renderPng}
+				onclick={savePng}
+				aria-label="{title} を PNG で保存"
+			>
+				PNG
+			</button>
+		{/if}
+	</header>
+	{#if saveFailed}
+		<p class="note">PNG を作れませんでした。</p>
+	{/if}
 	<div class="body">
 		{#if spec.kind === 'table'}
 			{#if visible}
@@ -111,8 +143,22 @@
 		min-width: 0;
 	}
 
+	header {
+		display: flex;
+		gap: 0.5rem;
+		align-items: flex-start;
+		justify-content: space-between;
+		margin-bottom: 0.5rem;
+	}
+
+	.note {
+		margin: 0 0 0.25rem;
+		color: #b91c1c;
+		font-size: 0.75rem;
+	}
+
 	h3 {
-		margin: 0 0 0.5rem;
+		margin: 0;
 		font-size: 0.9375rem;
 		overflow-wrap: anywhere;
 	}
