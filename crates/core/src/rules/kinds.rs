@@ -1,0 +1,416 @@
+//! The six basic chart rules: table, bar, line, scatter, pie and heatmap.
+//!
+//! Each rule declares its conditions in a `Conditions` constant and builds
+//! its `ChartSpec` from aggregated or sampled data.
+
+use super::conditions::{
+    CATEGORICAL, ChannelCondition, Conditions, MAX_MISSING_RATIO, QUANTITATIVE, TEMPORAL,
+};
+use crate::aggregate::{cell_value, group_by, group_by2, sample_rows};
+use crate::limits::{
+    MAX_BAR_CATEGORIES, MAX_HEATMAP_CATEGORIES, MAX_LINE_POINTS, MAX_PIE_SLICES,
+    MAX_SCATTER_POINTS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
+};
+use crate::rule::{Binding, ChartRule, Unrepresentable};
+use crate::schema::{MeasureType, Schema};
+use crate::spec::{Aggregate, Channel, ChartData, ChartKind, ChartSpec, Encoding, SPEC_VERSION};
+use crate::table::{Table, Value};
+
+/// Field name used for row counts. A label only; it may equal a column name.
+const COUNT_FIELD: &str = "count";
+
+const fn channel(
+    channel: Channel,
+    measures: &'static [MeasureType],
+    min_cardinality: u64,
+    max_cardinality: u64,
+    optional: bool,
+) -> ChannelCondition {
+    ChannelCondition {
+        channel,
+        measures,
+        min_cardinality,
+        max_cardinality,
+        max_missing_ratio: MAX_MISSING_RATIO,
+        optional,
+    }
+}
+
+fn bound(binding: &Binding, channel: Channel) -> Result<usize, Unrepresentable> {
+    binding
+        .channels
+        .get(&channel)
+        .copied()
+        .ok_or(Unrepresentable::UnboundChannel { channel })
+}
+
+fn name(table: &Table, column: usize) -> Result<String, Unrepresentable> {
+    table
+        .schema
+        .column(column)
+        .map(|profile| profile.name.clone())
+        .ok_or(Unrepresentable::MissingColumn { column })
+}
+
+fn encoding(channel: Channel, field: usize, measure: MeasureType) -> Encoding {
+    Encoding {
+        channel,
+        field,
+        measure,
+        aggregate: None,
+    }
+}
+
+fn spec(
+    kind: ChartKind,
+    encodings: Vec<Encoding>,
+    fields: Vec<String>,
+    columns: Vec<Vec<Value>>,
+) -> ChartSpec {
+    ChartSpec {
+        spec_version: SPEC_VERSION,
+        kind,
+        encodings,
+        data: ChartData { fields, columns },
+    }
+}
+
+/// Grouped values per category: a count, or the sum of a value column.
+fn category_totals(
+    table: &Table,
+    category: usize,
+    value: Option<usize>,
+) -> Result<(String, Aggregate, Vec<Value>, Vec<Value>), Unrepresentable> {
+    let aggregate = if value.is_some() {
+        Aggregate::Sum
+    } else {
+        Aggregate::Count
+    };
+    let grouped = group_by(table, category, value, aggregate)?;
+    let value_name = match value {
+        Some(column) => name(table, column)?,
+        None => COUNT_FIELD.to_owned(),
+    };
+    Ok((value_name, aggregate, grouped.keys, grouped.values))
+}
+
+/// A table of the first rows and columns.
+pub struct TableRule;
+
+impl TableRule {
+    const CONDITIONS: Conditions = Conditions {
+        channels: &[],
+        min_rows: 1,
+        symmetric: false,
+    };
+}
+
+impl ChartRule for TableRule {
+    fn kind(&self) -> ChartKind {
+        ChartKind::Table
+    }
+
+    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+        if schema.columns.is_empty() {
+            return Vec::new();
+        }
+        Self::CONDITIONS.candidates(schema)
+    }
+
+    fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
+        Self::CONDITIONS.check(&table.schema, binding)?;
+        let rows = table
+            .columns
+            .first()
+            .map_or(0, |c| c.len())
+            .min(MAX_TABLE_ROWS);
+        let fields = table
+            .schema
+            .columns
+            .iter()
+            .take(MAX_TABLE_COLUMNS)
+            .map(|c| c.name.clone())
+            .collect();
+        let columns = table
+            .columns
+            .iter()
+            .take(MAX_TABLE_COLUMNS)
+            .map(|column| (0..rows).map(|row| cell_value(column, row)).collect())
+            .collect();
+        Ok(spec(ChartKind::Table, Vec::new(), fields, columns))
+    }
+}
+
+/// Bars per category: the row count, or the sum of a quantitative column.
+pub struct BarRule;
+
+impl BarRule {
+    const CONDITIONS: Conditions = Conditions {
+        channels: &[
+            channel(Channel::X, CATEGORICAL, 2, MAX_BAR_CATEGORIES, false),
+            channel(Channel::Y, QUANTITATIVE, 1, u64::MAX, true),
+        ],
+        min_rows: 2,
+        symmetric: false,
+    };
+}
+
+impl ChartRule for BarRule {
+    fn kind(&self) -> ChartKind {
+        ChartKind::Bar
+    }
+
+    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+        Self::CONDITIONS.candidates(schema)
+    }
+
+    fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
+        Self::CONDITIONS.check(&table.schema, binding)?;
+        let x = bound(binding, Channel::X)?;
+        let y = binding.channels.get(&Channel::Y).copied();
+        let (value_name, aggregate, keys, values) = category_totals(table, x, y)?;
+        let x_measure = table
+            .schema
+            .column(x)
+            .map_or(MeasureType::Nominal, |c| c.measure);
+        Ok(spec(
+            ChartKind::Bar,
+            vec![
+                encoding(Channel::X, 0, x_measure),
+                Encoding {
+                    aggregate: Some(aggregate),
+                    ..encoding(Channel::Y, 1, MeasureType::Quantitative)
+                },
+            ],
+            vec![name(table, x)?, value_name],
+            vec![keys, values],
+        ))
+    }
+}
+
+/// A line over time: the mean of a quantitative column, or the row count, per
+/// distinct time value.
+pub struct LineRule;
+
+impl LineRule {
+    const CONDITIONS: Conditions = Conditions {
+        channels: &[
+            channel(Channel::X, TEMPORAL, 2, MAX_LINE_POINTS as u64, false),
+            channel(Channel::Y, QUANTITATIVE, 1, u64::MAX, true),
+        ],
+        min_rows: 2,
+        symmetric: false,
+    };
+}
+
+impl ChartRule for LineRule {
+    fn kind(&self) -> ChartKind {
+        ChartKind::Line
+    }
+
+    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+        Self::CONDITIONS.candidates(schema)
+    }
+
+    fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
+        Self::CONDITIONS.check(&table.schema, binding)?;
+        let x = bound(binding, Channel::X)?;
+        let y = binding.channels.get(&Channel::Y).copied();
+        let aggregate = if y.is_some() {
+            Aggregate::Mean
+        } else {
+            Aggregate::Count
+        };
+        let grouped = group_by(table, x, y, aggregate)?;
+        let value_name = match y {
+            Some(column) => name(table, column)?,
+            None => COUNT_FIELD.to_owned(),
+        };
+        Ok(spec(
+            ChartKind::Line,
+            vec![
+                encoding(Channel::X, 0, MeasureType::Temporal),
+                Encoding {
+                    aggregate: Some(aggregate),
+                    ..encoding(Channel::Y, 1, MeasureType::Quantitative)
+                },
+            ],
+            vec![name(table, x)?, value_name],
+            vec![grouped.keys, grouped.values],
+        ))
+    }
+}
+
+/// Points for two quantitative columns, sampled when there are many rows.
+pub struct ScatterRule {
+    /// Seed for sampling; the same seed gives the same points.
+    pub seed: u64,
+}
+
+impl ScatterRule {
+    const CONDITIONS: Conditions = Conditions {
+        channels: &[
+            channel(Channel::X, QUANTITATIVE, 2, u64::MAX, false),
+            channel(Channel::Y, QUANTITATIVE, 2, u64::MAX, false),
+        ],
+        min_rows: 3,
+        symmetric: true,
+    };
+}
+
+impl ChartRule for ScatterRule {
+    fn kind(&self) -> ChartKind {
+        ChartKind::Scatter
+    }
+
+    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+        Self::CONDITIONS.candidates(schema)
+    }
+
+    fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
+        Self::CONDITIONS.check(&table.schema, binding)?;
+        let x = bound(binding, Channel::X)?;
+        let y = bound(binding, Channel::Y)?;
+        let rows = sample_rows(table, &[x, y], MAX_SCATTER_POINTS, self.seed)?;
+        if rows.len() < 3 {
+            return Err(Unrepresentable::NotEnoughRows {
+                min: 3,
+                actual: rows.len() as u64,
+            });
+        }
+        let column = |index: usize| -> Result<Vec<Value>, Unrepresentable> {
+            let column = table
+                .columns
+                .get(index)
+                .ok_or(Unrepresentable::MissingColumn { column: index })?;
+            Ok(rows.iter().map(|&row| cell_value(column, row)).collect())
+        };
+        Ok(spec(
+            ChartKind::Scatter,
+            vec![
+                encoding(Channel::X, 0, MeasureType::Quantitative),
+                encoding(Channel::Y, 1, MeasureType::Quantitative),
+            ],
+            vec![name(table, x)?, name(table, y)?],
+            vec![column(x)?, column(y)?],
+        ))
+    }
+}
+
+/// Slices per category: the row count, or the sum of a non-negative column.
+pub struct PieRule;
+
+impl PieRule {
+    const CONDITIONS: Conditions = Conditions {
+        channels: &[
+            channel(Channel::Color, CATEGORICAL, 2, MAX_PIE_SLICES, false),
+            channel(Channel::Theta, QUANTITATIVE, 1, u64::MAX, true),
+        ],
+        min_rows: 2,
+        symmetric: false,
+    };
+}
+
+impl ChartRule for PieRule {
+    fn kind(&self) -> ChartKind {
+        ChartKind::Pie
+    }
+
+    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+        Self::CONDITIONS.candidates(schema)
+    }
+
+    fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
+        Self::CONDITIONS.check(&table.schema, binding)?;
+        let category = bound(binding, Channel::Color)?;
+        let value = binding.channels.get(&Channel::Theta).copied();
+        let (value_name, aggregate, keys, values) = category_totals(table, category, value)?;
+        // A slice cannot be negative, and an all-zero pie shows nothing.
+        let mut total = 0.0;
+        for v in &values {
+            if let Value::Number(n) = v {
+                if *n < 0.0 {
+                    return Err(Unrepresentable::NotPositive {
+                        column: value.unwrap_or(category),
+                    });
+                }
+                total += n;
+            }
+        }
+        // Slice proportions need a finite total.
+        if !total.is_finite() {
+            return Err(Unrepresentable::InvalidSpec);
+        }
+        if total <= 0.0 {
+            return Err(Unrepresentable::NotPositive {
+                column: value.unwrap_or(category),
+            });
+        }
+        let measure = table
+            .schema
+            .column(category)
+            .map_or(MeasureType::Nominal, |c| c.measure);
+        Ok(spec(
+            ChartKind::Pie,
+            vec![
+                encoding(Channel::Color, 0, measure),
+                Encoding {
+                    aggregate: Some(aggregate),
+                    ..encoding(Channel::Theta, 1, MeasureType::Quantitative)
+                },
+            ],
+            vec![name(table, category)?, value_name],
+            vec![keys, values],
+        ))
+    }
+}
+
+/// Row counts for every pair of categories of two columns.
+pub struct HeatmapRule;
+
+impl HeatmapRule {
+    const CONDITIONS: Conditions = Conditions {
+        channels: &[
+            channel(Channel::X, CATEGORICAL, 2, MAX_HEATMAP_CATEGORIES, false),
+            channel(Channel::Y, CATEGORICAL, 2, MAX_HEATMAP_CATEGORIES, false),
+        ],
+        min_rows: 2,
+        symmetric: true,
+    };
+}
+
+impl ChartRule for HeatmapRule {
+    fn kind(&self) -> ChartKind {
+        ChartKind::Heatmap
+    }
+
+    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+        Self::CONDITIONS.candidates(schema)
+    }
+
+    fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
+        Self::CONDITIONS.check(&table.schema, binding)?;
+        let x = bound(binding, Channel::X)?;
+        let y = bound(binding, Channel::Y)?;
+        let grouped = group_by2(table, x, y, None, Aggregate::Count)?;
+        let measure = |column: usize| {
+            table
+                .schema
+                .column(column)
+                .map_or(MeasureType::Nominal, |c| c.measure)
+        };
+        Ok(spec(
+            ChartKind::Heatmap,
+            vec![
+                encoding(Channel::X, 0, measure(x)),
+                encoding(Channel::Y, 1, measure(y)),
+                Encoding {
+                    aggregate: Some(Aggregate::Count),
+                    ..encoding(Channel::Color, 2, MeasureType::Quantitative)
+                },
+            ],
+            vec![name(table, x)?, name(table, y)?, COUNT_FIELD.to_owned()],
+            vec![grouped.x, grouped.y, grouped.values],
+        ))
+    }
+}

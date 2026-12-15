@@ -62,6 +62,38 @@ pub enum Unrepresentable {
     /// The aggregate needs a value column but none was given.
     #[error("aggregate needs a value column")]
     NoValueColumn,
+    /// A channel the chart needs has no column.
+    #[error("channel {channel:?} has no column")]
+    UnboundChannel {
+        /// The channel.
+        channel: Channel,
+    },
+    /// A column has the wrong level of measurement for its channel.
+    #[error("column {column} has the wrong measure for its channel")]
+    WrongMeasure {
+        /// Column index.
+        column: usize,
+    },
+    /// A column has fewer distinct values than the chart needs.
+    #[error("column {column} has {actual} distinct values (need at least {min})")]
+    TooFewCategories {
+        /// Column index.
+        column: usize,
+        /// Minimum required.
+        min: u64,
+        /// Actual number.
+        actual: u64,
+    },
+    /// A pie slice would be negative, or every slice would be zero.
+    #[error("column {column} has negative or only zero totals")]
+    NotPositive {
+        /// Column index of the values (or of the categories for counts).
+        column: usize,
+    },
+    /// The built chart broke a `ChartSpec` invariant (for example, a sum
+    /// overflowed to infinity).
+    #[error("the chart data is invalid")]
+    InvalidSpec,
     /// There are not enough rows to draw the chart.
     #[error("{actual} rows (need at least {min})")]
     NotEnoughRows {
