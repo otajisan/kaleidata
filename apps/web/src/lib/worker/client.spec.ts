@@ -129,7 +129,7 @@ describe('CoreClient', () => {
 		const { client } = clientWith(hanging.connection);
 		const pending = client.analyze(new ArrayBuffer(1));
 		client.terminate();
-		await expect(pending).resolves.toEqual({ status: 'error', kind: 'internal' });
+		await expect(pending).resolves.toEqual({ status: 'error', kind: 'cancelled' });
 		expect(hanging.state.terminated).toBe(true);
 	});
 
@@ -141,5 +141,31 @@ describe('CoreClient', () => {
 			status: 'error',
 			kind: 'internal'
 		});
+	});
+
+	it('stops a worker that runs past the time limit', async () => {
+		const hanging = fakeConnection('hang');
+		const { client, started } = clientWith(hanging.connection, fakeConnection(ok([])).connection);
+		await expect(client.analyze(new ArrayBuffer(1), { timeoutMs: 10 })).resolves.toEqual({
+			status: 'error',
+			kind: 'timeout'
+		});
+		expect(hanging.state.terminated).toBe(true);
+		await client.analyze(new ArrayBuffer(1));
+		expect(started.count).toBe(2);
+	});
+
+	it('starts the worker for the version and reuses it for analysis', async () => {
+		const { client, started } = clientWith(fakeConnection(ok([])).connection);
+		await expect(client.version()).resolves.toBe('0.0.0');
+		await client.analyze(new ArrayBuffer(1));
+		expect(started.count).toBe(1);
+	});
+
+	it('returns null for the version when the worker fails', async () => {
+		const client = new CoreClient(() => {
+			throw new Error('blocked');
+		});
+		await expect(client.version()).resolves.toBeNull();
 	});
 });
