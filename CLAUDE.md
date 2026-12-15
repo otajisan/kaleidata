@@ -105,6 +105,7 @@ cargo test --workspace
 # WASM のビルド（apps/web/generated/wasm に出力。git 管理外。apps/web からは #wasm で import）
 pnpm build:wasm          # release
 pnpm build:wasm --dev    # debug
+pnpm check:wasm-size     # release の .wasm（gzip 後）がサイズの上限以内かを確かめる（CI の wasm ジョブでも実行）
 
 # Web（lint / typecheck / test / test:e2e は、先に pnpm build:wasm が必要）
 pnpm install
@@ -118,7 +119,7 @@ pnpm build               # WASM を release ビルドしてから、静的ファ
 
 PR を出す前に、Rust と Web の lint・テストがすべて通ることを確認する。
 
-CI（`.github/workflows/ci.yml`）は、`wasm` ジョブでバインディングを 1 回だけ作り、`lint` / `typecheck` / `test` / `browser` の各ジョブに渡す。`wasm` を含む 5 つのジョブ名と `identity` は `main` のルールセットの必須チェックなので、名前を変えない（`wasm` が失敗すると他のジョブは skipped になり、skipped は成功として扱われるため、`wasm` も必須にする）。
+CI（`.github/workflows/ci.yml`）は、`wasm` ジョブでバインディングを 1 回だけ作り（サイズの上限も確かめる）、`lint` / `typecheck` / `test` / `browser` の各ジョブに渡す。`wasm` を含む 5 つのジョブ名と `identity` は `main` のルールセットの必須チェックなので、名前を変えない（`wasm` が失敗すると他のジョブは skipped になり、skipped は成功として扱われるため、`wasm` も必須にする）。
 
 ## コーディング規約
 

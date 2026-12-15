@@ -8,6 +8,7 @@
 	},
 	"scripts": {
 		"build:wasm": "bash scripts/build-wasm.sh",
+		"check:wasm-size": "bash scripts/check-wasm-size.sh",
 		"dev": "pnpm build:wasm --dev && pnpm --filter @kaleidata/web dev",
 		"build": "pnpm build:wasm && pnpm --filter @kaleidata/web build",
 		"lint": "pnpm --filter @kaleidata/web lint",
