@@ -9,9 +9,12 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+pub mod aggregate;
+mod date;
 mod encoding;
 mod error;
 pub mod infer;
+pub mod limits;
 pub mod read;
 pub mod rule;
 pub mod schema;
@@ -19,6 +22,7 @@ pub mod spec;
 pub mod table;
 pub mod text;
 
+pub use aggregate::{Grouped, Grouped2, cell_value, group_by, group_by2, sample_rows};
 pub use encoding::{DetectedEncoding, TextEncoding, detect_encoding};
 pub use error::{Error, Result};
 pub use infer::{TYPE_THRESHOLD, infer};

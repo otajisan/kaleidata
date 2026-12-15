@@ -53,6 +53,15 @@ pub enum Unrepresentable {
         /// Actual ratio.
         actual: f64,
     },
+    /// A column that must be numeric is not.
+    #[error("column {column} is not numeric")]
+    NotNumeric {
+        /// Column index.
+        column: usize,
+    },
+    /// The aggregate needs a value column but none was given.
+    #[error("aggregate needs a value column")]
+    NoValueColumn,
     /// There are not enough rows to draw the chart.
     #[error("{actual} rows (need at least {min})")]
     NotEnoughRows {

@@ -1,0 +1,23 @@
+//! Size limits for charts, in one place.
+//!
+//! Charts beyond these sizes are unreadable or slow to draw, so chart rules
+//! reject them (or the core aggregates / samples the data first). Change a
+//! limit here, not in the rules.
+
+/// Most categories on a bar chart axis.
+pub const MAX_BAR_CATEGORIES: u64 = 50;
+
+/// Most slices in a pie chart.
+pub const MAX_PIE_SLICES: u64 = 12;
+
+/// Most categories on each axis of a heatmap.
+pub const MAX_HEATMAP_CATEGORIES: u64 = 50;
+
+/// Most points on a line chart; longer series are aggregated per time step.
+pub const MAX_LINE_POINTS: usize = 2_000;
+
+/// Most points on a scatter plot; larger data is sampled.
+pub const MAX_SCATTER_POINTS: usize = 5_000;
+
+/// Most rows shown in a table chart.
+pub const MAX_TABLE_ROWS: usize = 1_000;
