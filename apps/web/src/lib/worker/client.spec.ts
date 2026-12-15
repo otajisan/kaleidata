@@ -132,4 +132,14 @@ describe('CoreClient', () => {
 		await expect(pending).resolves.toEqual({ status: 'error', kind: 'internal' });
 		expect(hanging.state.terminated).toBe(true);
 	});
+
+	it('reports an internal error when the worker cannot be started', async () => {
+		const client = new CoreClient(() => {
+			throw new Error('blocked');
+		});
+		await expect(client.analyze(new ArrayBuffer(1))).resolves.toEqual({
+			status: 'error',
+			kind: 'internal'
+		});
+	});
 });

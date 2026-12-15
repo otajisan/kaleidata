@@ -91,3 +91,10 @@ fn skips_leading_blank_lines_in_delimited_text() {
     let analysis = analyze("\n\na,b\n1,2\n3,4\n", 0).expect("readable");
     assert_eq!(analysis.schema.columns[0].name, "a");
 }
+
+#[test]
+fn skips_leading_lines_of_whitespace_only() {
+    let analysis = analyze("  \n\t\na,b\n1,2\n3,4\n", 0).expect("readable");
+    assert_eq!(analysis.schema.columns.len(), 2);
+    assert_eq!(analysis.schema.columns[0].name, "a");
+}

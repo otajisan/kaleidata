@@ -58,8 +58,8 @@ impl std::fmt::Debug for Analysis {
 /// `seed` drives sampling, so the same input and seed give the same charts.
 pub fn analyze(text: &str, seed: u64) -> Result<Analysis> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    // Leading whitespace only decides the format: in delimited text a leading
-    // tab or space can be an empty first cell, so the reader gets it as is.
+    // In delimited text a leading tab or space can be an empty first cell, so
+    // only whole blank lines are dropped before reading.
     let start = text.trim_start();
     if start.is_empty() {
         return Err(Error::EmptyInput);
@@ -67,8 +67,12 @@ pub fn analyze(text: &str, seed: u64) -> Result<Analysis> {
     let (raw, format) = if start.starts_with(['[', '{']) {
         (read_json(start)?, InputFormat::Json)
     } else {
+        // Drop whole lines of whitespace before the first record, but keep
+        // the whitespace on the first record's own line.
+        let leading = &text[..text.len() - start.len()];
+        let body = leading.rfind('\n').map_or(text, |nl| &text[nl + 1..]);
         let read = read_delimited(
-            text,
+            body,
             &DelimitedOptions {
                 delimiter: None,
                 has_header: None,

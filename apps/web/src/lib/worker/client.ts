@@ -65,7 +65,12 @@ export class CoreClient {
 	 * copied) and is detached afterwards.
 	 */
 	async analyze(buffer: ArrayBuffer, seed = DEFAULT_SEED): Promise<ClientAnalyzeResult> {
-		const live = (this.#live ??= start(this.#connect()));
+		let live: Live;
+		try {
+			live = this.#live ??= start(this.#connect());
+		} catch {
+			return { status: 'error', kind: 'internal' };
+		}
 		let result: AnalyzeResult;
 		try {
 			result = await Promise.race([
