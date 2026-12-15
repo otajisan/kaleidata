@@ -2,14 +2,17 @@ import { analyze, detect_encoding, version } from '#wasm';
 import type { Analysis } from '../spec';
 import { decodeText, type TextEncodingLabel } from './decode';
 
-/** Error kinds the core reports (`kaleidata_core::Error::kind`). */
-export type ReadErrorKind =
-	| 'empty_input'
-	| 'too_many_columns'
-	| 'too_many_cells'
-	| 'malformed_record'
-	| 'invalid_json'
-	| 'unsupported_json';
+/** Error kinds the core reports while reading (`kaleidata_core::Error::kind`). */
+const READ_ERROR_KINDS = [
+	'empty_input',
+	'too_many_columns',
+	'too_many_cells',
+	'malformed_record',
+	'invalid_json',
+	'unsupported_json'
+] as const;
+
+export type ReadErrorKind = (typeof READ_ERROR_KINDS)[number];
 
 /**
  * Why a file could not be analyzed. `internal` means the worker itself failed
@@ -66,8 +69,13 @@ export function createCoreApi(ready: Promise<unknown>): CoreApi {
 	let broken = false;
 	return {
 		async version() {
-			await ready;
-			return version();
+			try {
+				await ready;
+				return version();
+			} catch {
+				// Same policy as `analyze`: never pass error details on.
+				throw new Error('The core failed to start.');
+			}
 		},
 		async analyze(buffer, seed) {
 			if (broken) return INTERNAL;
@@ -77,7 +85,11 @@ export function createCoreApi(ready: Promise<unknown>): CoreApi {
 				const detected = JSON.parse(detect_encoding(bytes)) as DetectedEncoding;
 				const text = decodeText(bytes, detected.encoding);
 				const outcome = JSON.parse(analyze(text, seed >>> 0)) as Outcome;
-				if (outcome.status === 'error') return outcome;
+				if (outcome.status === 'error') {
+					// Unknown kinds would mean the core and this file disagree.
+					const known = (READ_ERROR_KINDS as readonly string[]).includes(outcome.kind);
+					return known ? outcome : INTERNAL;
+				}
 				return {
 					status: 'ok',
 					encoding: detected.encoding,

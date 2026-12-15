@@ -53,7 +53,7 @@ export type ClientAnalyzeResult =
  * worker. The UI never waits on a dead worker.
  */
 export class CoreClient {
-	#connection: CoreConnection | null = null;
+	#live: Live | null = null;
 	readonly #connect: () => CoreConnection;
 
 	constructor(connect: () => CoreConnection = connectCore) {
@@ -65,12 +65,13 @@ export class CoreClient {
 	 * copied) and is detached afterwards.
 	 */
 	async analyze(buffer: ArrayBuffer, seed = DEFAULT_SEED): Promise<ClientAnalyzeResult> {
-		const connection = (this.#connection ??= this.#connect());
+		const live = (this.#live ??= start(this.#connect()));
 		let result: AnalyzeResult;
 		try {
 			result = await Promise.race([
-				connection.api.analyze(transfer(buffer, [buffer]), seed),
-				connection.failed
+				live.connection.api.analyze(transfer(buffer, [buffer]), seed),
+				live.connection.failed,
+				live.stopped
 			]);
 		} catch {
 			result = { status: 'error', kind: 'internal' };
@@ -79,7 +80,7 @@ export class CoreClient {
 			result = { status: 'error', kind: 'internal' };
 		}
 		if (result.status === 'error') {
-			if (result.kind === 'internal') this.#restart(connection);
+			if (result.kind === 'internal') this.#stop(live);
 			return result;
 		}
 		const specs = result.analysis.specs.filter(isValidSpec);
@@ -90,14 +91,38 @@ export class CoreClient {
 		};
 	}
 
-	/** Stops the worker. A later call starts a new one. */
+	/**
+	 * Stops the worker. Calls still waiting on it resolve to an internal
+	 * error; a later call starts a new worker.
+	 */
 	terminate(): void {
-		this.#connection?.terminate();
-		this.#connection = null;
+		if (this.#live) this.#stop(this.#live);
 	}
 
-	#restart(connection: CoreConnection): void {
-		connection.terminate();
-		if (this.#connection === connection) this.#connection = null;
+	#stop(live: Live): void {
+		live.stop();
+		if (this.#live === live) this.#live = null;
 	}
+}
+
+/** A running connection, and a promise that rejects once it is stopped. */
+interface Live {
+	connection: CoreConnection;
+	/** Rejects when `stop` is called, so that pending calls settle. */
+	stopped: Promise<never>;
+	stop(): void;
+}
+
+function start(connection: CoreConnection): Live {
+	let reject: (error: Error) => void = () => {};
+	const stopped = new Promise<never>((_, r) => (reject = r));
+	stopped.catch(() => {});
+	return {
+		connection,
+		stopped,
+		stop: () => {
+			connection.terminate();
+			reject(new Error('The core worker was stopped.'));
+		}
+	};
 }

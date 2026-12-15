@@ -76,3 +76,18 @@ fn debug_output_holds_no_names_or_values() {
     let analysis = analyze("secret_name,n\nsecret_value,1\nother,2\n", 0).expect("readable");
     assert!(!format!("{analysis:?}").contains("secret"));
 }
+
+#[test]
+fn keeps_an_empty_first_cell_in_delimited_text() {
+    // As written by tools that put an unnamed index column first.
+    let analysis = analyze("\tname\tage\n0\tA\t3\n1\tB\t4\n", 0).expect("readable");
+    assert_eq!(analysis.schema.columns.len(), 3);
+    assert_eq!(analysis.schema.columns[1].name, "name");
+    assert_eq!(analysis.schema.columns[2].name, "age");
+}
+
+#[test]
+fn skips_leading_blank_lines_in_delimited_text() {
+    let analysis = analyze("\n\na,b\n1,2\n3,4\n", 0).expect("readable");
+    assert_eq!(analysis.schema.columns[0].name, "a");
+}

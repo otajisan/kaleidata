@@ -26,7 +26,7 @@ const ok = (specs: unknown[]): AnalyzeResult => ({
 });
 
 /** A fake connection whose `analyze` returns `result` (or never settles if it fails). */
-function fakeConnection(behavior: AnalyzeResult | 'crash' | 'reject') {
+function fakeConnection(behavior: AnalyzeResult | 'crash' | 'reject' | 'hang') {
 	let reject: (error: Error) => void = () => {};
 	const failed = new Promise<never>((_, r) => (reject = r));
 	failed.catch(() => {});
@@ -39,6 +39,7 @@ function fakeConnection(behavior: AnalyzeResult | 'crash' | 'reject') {
 				return new Promise<never>(() => {});
 			}
 			if (behavior === 'reject') throw new Error('secret detail');
+			if (behavior === 'hang') return new Promise<never>(() => {});
 			return behavior;
 		}
 	} satisfies CoreApi;
@@ -121,5 +122,14 @@ describe('CoreClient', () => {
 			status: 'error',
 			kind: 'internal'
 		});
+	});
+
+	it('settles pending calls when the worker is stopped', async () => {
+		const hanging = fakeConnection('hang');
+		const { client } = clientWith(hanging.connection);
+		const pending = client.analyze(new ArrayBuffer(1));
+		client.terminate();
+		await expect(pending).resolves.toEqual({ status: 'error', kind: 'internal' });
+		expect(hanging.state.terminated).toBe(true);
 	});
 });

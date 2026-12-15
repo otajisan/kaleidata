@@ -26,7 +26,7 @@ describe('createCoreApi', () => {
 
 	it('rejects when initialization fails', async () => {
 		const api = createCoreApi(Promise.reject(new Error('init failed')));
-		await expect(api.version()).rejects.toThrow('init failed');
+		await expect(api.version()).rejects.toThrow('The core failed to start.');
 	});
 
 	it('waits for initialization before calling into WASM', async () => {

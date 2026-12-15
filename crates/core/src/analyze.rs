@@ -57,15 +57,18 @@ impl std::fmt::Debug for Analysis {
 /// anything else as delimited text with the delimiter and header guessed.
 /// `seed` drives sampling, so the same input and seed give the same charts.
 pub fn analyze(text: &str, seed: u64) -> Result<Analysis> {
-    let body = text.strip_prefix('\u{feff}').unwrap_or(text).trim_start();
-    if body.is_empty() {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    // Leading whitespace only decides the format: in delimited text a leading
+    // tab or space can be an empty first cell, so the reader gets it as is.
+    let start = text.trim_start();
+    if start.is_empty() {
         return Err(Error::EmptyInput);
     }
-    let (raw, format) = if body.starts_with(['[', '{']) {
-        (read_json(body)?, InputFormat::Json)
+    let (raw, format) = if start.starts_with(['[', '{']) {
+        (read_json(start)?, InputFormat::Json)
     } else {
         let read = read_delimited(
-            body,
+            text,
             &DelimitedOptions {
                 delimiter: None,
                 has_header: None,
