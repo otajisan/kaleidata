@@ -3,7 +3,8 @@
 use std::fmt::Write as _;
 
 use kaleidata_core::limits::{
-    MAX_BAR_CATEGORIES, MAX_CANDIDATES_PER_KIND, MAX_PIE_SLICES, MAX_SCATTER_POINTS, MAX_TABLE_ROWS,
+    MAX_BAR_CATEGORIES, MAX_CANDIDATES_PER_KIND, MAX_PIE_SLICES, MAX_SCATTER_POINTS,
+    MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
 };
 use kaleidata_core::rules::{BarRule, HeatmapRule, ScatterRule, TableRule};
 use kaleidata_core::{
@@ -312,6 +313,57 @@ fn reasons_hold_no_names_or_values() {
     let json = serde_json::to_string(&evaluation.rejected).expect("serializable");
     assert!(!json.contains("secret"), "{json}");
     assert!(!format!("{evaluation:?}").contains("secret"));
+}
+
+#[test]
+fn failing_columns_do_not_crowd_out_passing_ones() {
+    // 60 id-like columns (too many categories) come before one usable column.
+    let mut csv: String = (0..60).map(|i| format!("id{i},")).collect();
+    csv.push_str("group\n");
+    for row in 0..100 {
+        for _ in 0..60 {
+            write!(csv, "r{row},").expect("string");
+        }
+        writeln!(csv, "g{}", row % 3).expect("string");
+    }
+    let table = table(&csv);
+    let candidates = BarRule.candidates(&table.schema);
+    assert!(candidates.contains(&binding(&[(Channel::X, 60)])));
+    // Failing ones are listed too, with a cap.
+    assert_eq!(candidates.len(), 1 + MAX_CANDIDATES_PER_KIND);
+    let evaluation = evaluate(&table, 0);
+    assert_eq!(specs_of(&evaluation, ChartKind::Bar).len(), 1);
+}
+
+#[test]
+fn too_few_rows_give_one_reason_per_kind() {
+    let evaluation = evaluate(&sales_first_rows(1), 0);
+    assert_eq!(
+        reasons_of(&evaluation, ChartKind::Scatter),
+        [&Unrepresentable::NotEnoughRows { min: 3, actual: 1 }]
+    );
+}
+
+#[test]
+fn table_shows_the_first_columns_only() {
+    let header: Vec<String> = (0..MAX_TABLE_COLUMNS + 5)
+        .map(|i| format!("c{i}"))
+        .collect();
+    let mut csv = header.join(",");
+    csv.push('\n');
+    csv.push_str(&vec!["1"; MAX_TABLE_COLUMNS + 5].join(","));
+    csv.push('\n');
+    let spec = TableRule
+        .build(&table(&csv), &Binding::default())
+        .expect("buildable");
+    assert_eq!(spec.data.fields.len(), MAX_TABLE_COLUMNS);
+    assert_eq!(spec.data.columns.len(), MAX_TABLE_COLUMNS);
+}
+
+#[test]
+fn pie_rejects_a_total_that_overflows() {
+    let evaluation = evaluate(&table("c,n\na,1e308\nb,1e308\na,1\nb,1\n"), 0);
+    assert!(reasons_of(&evaluation, ChartKind::Pie).contains(&&Unrepresentable::InvalidSpec));
 }
 
 proptest! {

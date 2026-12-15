@@ -9,7 +9,7 @@ use super::conditions::{
 use crate::aggregate::{cell_value, group_by, group_by2, sample_rows};
 use crate::limits::{
     MAX_BAR_CATEGORIES, MAX_HEATMAP_CATEGORIES, MAX_LINE_POINTS, MAX_PIE_SLICES,
-    MAX_SCATTER_POINTS, MAX_TABLE_ROWS,
+    MAX_SCATTER_POINTS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
 };
 use crate::rule::{Binding, ChartRule, Unrepresentable};
 use crate::schema::{MeasureType, Schema};
@@ -94,7 +94,7 @@ fn category_totals(
     Ok((value_name, aggregate, grouped.keys, grouped.values))
 }
 
-/// A table of the first rows and every column.
+/// A table of the first rows and columns.
 pub struct TableRule;
 
 impl TableRule {
@@ -128,11 +128,13 @@ impl ChartRule for TableRule {
             .schema
             .columns
             .iter()
+            .take(MAX_TABLE_COLUMNS)
             .map(|c| c.name.clone())
             .collect();
         let columns = table
             .columns
             .iter()
+            .take(MAX_TABLE_COLUMNS)
             .map(|column| (0..rows).map(|row| cell_value(column, row)).collect())
             .collect();
         Ok(spec(ChartKind::Table, Vec::new(), fields, columns))
@@ -334,6 +336,10 @@ impl ChartRule for PieRule {
                 }
                 total += n;
             }
+        }
+        // Slice proportions need a finite total.
+        if !total.is_finite() {
+            return Err(Unrepresentable::InvalidSpec);
         }
         if total <= 0.0 {
             return Err(Unrepresentable::NotPositive {

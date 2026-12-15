@@ -3,7 +3,7 @@
 
 use crate::limits::MAX_CANDIDATES_PER_KIND;
 use crate::rule::{Binding, Unrepresentable};
-use crate::schema::{MeasureType, Schema};
+use crate::schema::{ColumnProfile, MeasureType, Schema};
 use crate::spec::Channel;
 
 /// What a channel needs from the column bound to it.
@@ -46,26 +46,39 @@ pub const TEMPORAL: &[MeasureType] = &[MeasureType::Temporal];
 pub const MAX_MISSING_RATIO: f64 = 0.5;
 
 impl Conditions {
-    /// Lists bindings whose columns have the right measures, judging from the
-    /// schema only. At most `MAX_CANDIDATES_PER_KIND`, in column order.
+    /// Lists candidate bindings from the schema, in column order.
+    ///
+    /// Columns are tried per channel by measure. A column of the right measure
+    /// that fails its channel's schema conditions (cardinality, missing ratio)
+    /// ends a binding there: that binding is listed so that building it gives
+    /// the reason, but it is not extended further and it does not use up the
+    /// room for bindings that pass. With too few rows, the empty binding alone
+    /// is listed for the same reason. Passing and failing bindings are each
+    /// capped at `MAX_CANDIDATES_PER_KIND`; passing ones come first.
     pub fn candidates(&self, schema: &Schema) -> Vec<Binding> {
-        let mut out = Vec::new();
+        if schema.row_count < self.min_rows {
+            return vec![Binding::default()];
+        }
+        let mut found = Found::default();
         let mut current = Binding::default();
-        self.extend(schema, 0, &mut current, &mut out);
-        out
+        self.extend(schema, 0, &mut current, &mut found);
+        found.passing.extend(found.failing);
+        found.passing
     }
 
-    fn extend(&self, schema: &Schema, depth: usize, current: &mut Binding, out: &mut Vec<Binding>) {
-        if out.len() >= MAX_CANDIDATES_PER_KIND {
-            return;
-        }
+    fn extend(&self, schema: &Schema, depth: usize, current: &mut Binding, found: &mut Found) {
         let Some(condition) = self.channels.get(depth) else {
-            if !current.channels.is_empty() || self.channels.is_empty() {
-                out.push(current.clone());
+            if (!current.channels.is_empty() || self.channels.is_empty())
+                && found.passing.len() < MAX_CANDIDATES_PER_KIND
+            {
+                found.passing.push(current.clone());
             }
             return;
         };
         for (index, profile) in schema.columns.iter().enumerate() {
+            if found.passing.len() >= MAX_CANDIDATES_PER_KIND {
+                return;
+            }
             if !condition.measures.contains(&profile.measure)
                 || current.channels.values().any(|&used| used == index)
             {
@@ -82,16 +95,21 @@ impl Conditions {
                 continue;
             }
             current.channels.insert(condition.channel, index);
-            self.extend(schema, depth + 1, current, out);
+            if check_channel(condition, index, profile).is_ok() {
+                self.extend(schema, depth + 1, current, found);
+            } else if found.failing.len() < MAX_CANDIDATES_PER_KIND {
+                found.failing.push(current.clone());
+            }
             current.channels.remove(&condition.channel);
         }
         if condition.optional {
-            self.extend(schema, depth + 1, current, out);
+            self.extend(schema, depth + 1, current, found);
         }
     }
 
     /// Checks the schema-level conditions of a binding: row count, and the
-    /// cardinality and missing ratio of every bound column.
+    /// measure, cardinality and missing ratio of every bound column, in
+    /// channel order.
     pub fn check(&self, schema: &Schema, binding: &Binding) -> Result<(), Unrepresentable> {
         if schema.row_count < self.min_rows {
             return Err(Unrepresentable::NotEnoughRows {
@@ -111,31 +129,46 @@ impl Conditions {
             let profile = schema
                 .column(column)
                 .ok_or(Unrepresentable::MissingColumn { column })?;
-            if !condition.measures.contains(&profile.measure) {
-                return Err(Unrepresentable::WrongMeasure { column });
-            }
-            if profile.cardinality > condition.max_cardinality {
-                return Err(Unrepresentable::TooManyCategories {
-                    column,
-                    limit: condition.max_cardinality,
-                    actual: profile.cardinality,
-                });
-            }
-            if profile.cardinality < condition.min_cardinality {
-                return Err(Unrepresentable::TooFewCategories {
-                    column,
-                    min: condition.min_cardinality,
-                    actual: profile.cardinality,
-                });
-            }
-            if profile.missing_ratio > condition.max_missing_ratio {
-                return Err(Unrepresentable::TooManyMissing {
-                    column,
-                    limit: condition.max_missing_ratio,
-                    actual: profile.missing_ratio,
-                });
-            }
+            check_channel(condition, column, profile)?;
         }
         Ok(())
     }
+}
+
+#[derive(Default)]
+struct Found {
+    passing: Vec<Binding>,
+    failing: Vec<Binding>,
+}
+
+fn check_channel(
+    condition: &ChannelCondition,
+    column: usize,
+    profile: &ColumnProfile,
+) -> Result<(), Unrepresentable> {
+    if !condition.measures.contains(&profile.measure) {
+        return Err(Unrepresentable::WrongMeasure { column });
+    }
+    if profile.cardinality > condition.max_cardinality {
+        return Err(Unrepresentable::TooManyCategories {
+            column,
+            limit: condition.max_cardinality,
+            actual: profile.cardinality,
+        });
+    }
+    if profile.cardinality < condition.min_cardinality {
+        return Err(Unrepresentable::TooFewCategories {
+            column,
+            min: condition.min_cardinality,
+            actual: profile.cardinality,
+        });
+    }
+    if profile.missing_ratio > condition.max_missing_ratio {
+        return Err(Unrepresentable::TooManyMissing {
+            column,
+            limit: condition.max_missing_ratio,
+            actual: profile.missing_ratio,
+        });
+    }
+    Ok(())
 }

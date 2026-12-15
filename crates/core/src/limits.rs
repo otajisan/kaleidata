@@ -22,6 +22,10 @@ pub const MAX_SCATTER_POINTS: usize = 5_000;
 /// Most rows shown in a table chart.
 pub const MAX_TABLE_ROWS: usize = 1_000;
 
-/// Most candidates listed per kind of chart. Wide data has many column
-/// combinations; beyond this the gallery would be unusable anyway.
-pub const MAX_CANDIDATES_PER_KIND: usize = 200;
+/// Most columns shown in a table chart.
+pub const MAX_TABLE_COLUMNS: usize = 100;
+
+/// Most candidates listed per kind of chart (and, separately, most rejected
+/// ones). Wide data has many column combinations; each candidate scans every
+/// row when built, and beyond this the gallery would be unusable anyway.
+pub const MAX_CANDIDATES_PER_KIND: usize = 50;
