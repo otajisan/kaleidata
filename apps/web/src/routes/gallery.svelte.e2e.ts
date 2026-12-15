@@ -68,16 +68,29 @@ test('data without any chart says so and lists the reasons', async ({ page }) =>
 	await expect(page.getByTestId('rejected-list')).toBeAttached();
 });
 
-test('names and values that look like HTML stay text, even in tooltips', async ({ page }) => {
+// Rich-text tooltips are drawn on the canvas, so their content is not in the
+// DOM. This test hovers across the chart (the bar tooltip triggers on the
+// axis, anywhere in the plot) and checks that doing so adds no elements, no
+// styles and no CSP violations; the heading check covers the card title.
+test('names and values that look like HTML stay text, even when hovered', async ({ page }) => {
 	const { errors, violations } = await load(page, 'csv/hostile_names.csv');
 	const styles = await page.locator('style').count();
+	const bodyChildren = await page.locator('body > *').count();
 	const bar = page.locator('[data-testid="chart-card"][data-kind="bar"] canvas').first();
 	await expect(bar).toBeVisible();
 	const box = await bar.boundingBox();
-	if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	await expect(page.getByTestId('gallery')).toContainText('<img src=x onerror=window.pwned=1>');
+	expect(box).not.toBeNull();
+	if (box) {
+		for (let step = 1; step < 10; step++) {
+			await page.mouse.move(box.x + (box.width * step) / 10, box.y + box.height / 2);
+		}
+	}
+	await expect(
+		page.getByTestId('chart-card').filter({ hasText: '<img src=x' }).first()
+	).toBeVisible();
 	expect(await page.locator('main img').count()).toBe(0);
 	expect(await page.locator('style').count()).toBe(styles);
+	expect(await page.locator('body > *').count()).toBe(bodyChildren);
 	expect(await page.evaluate(() => 'pwned' in window)).toBe(false);
 	expect(await violations()).toEqual([]);
 	expect(errors).toEqual([]);
