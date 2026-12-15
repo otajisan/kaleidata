@@ -1,6 +1,6 @@
 import { describe as group, expect, it } from 'vitest';
 import { SPEC_VERSION, type ChartSpec, type Encoding, type Value } from '../spec';
-import { describe, label, MISSING_LABEL, toOption } from './adapter';
+import { compareValues, describe, label, MISSING_LABEL, toOption } from './adapter';
 
 const spec = (
 	kind: ChartSpec['kind'],
@@ -166,10 +166,105 @@ group('toOption', () => {
 		});
 	});
 
-	it('uses no formatter functions or templates, so data is never markup', () => {
-		const option = toOption(bar);
-		expect(json(option)).toEqual(option);
-		expect(JSON.stringify(option)).not.toContain('formatter');
+	it('orders heatmap categories as the core does, not by first appearance', () => {
+		const option = toOption(
+			spec(
+				'heatmap',
+				[
+					{ channel: 'x', field: 0, measure: 'nominal' },
+					{ channel: 'y', field: 1, measure: 'nominal' },
+					{ channel: 'color', field: 2, measure: 'quantitative', aggregate: 'count' }
+				],
+				['x', 'y', 'count'],
+				[
+					['a', 'b'],
+					[10, 2],
+					[1, 1]
+				]
+			)
+		);
+		expect(option).toMatchObject({
+			yAxis: { data: ['2', '10'] },
+			series: [
+				{
+					data: [
+						[0, 1, 1],
+						[1, 0, 1]
+					]
+				}
+			]
+		});
+	});
+});
+
+const ALL_KINDS: ChartSpec[] = [
+	bar,
+	spec(
+		'line',
+		[
+			{ channel: 'x', field: 0, measure: 'temporal' },
+			{ channel: 'y', field: 1, measure: 'quantitative' }
+		],
+		[HOSTILE, HOSTILE],
+		[['2024-01-01'], [HOSTILE]]
+	),
+	spec(
+		'scatter',
+		[
+			{ channel: 'x', field: 0, measure: 'quantitative' },
+			{ channel: 'y', field: 1, measure: 'quantitative' }
+		],
+		[HOSTILE, HOSTILE],
+		[[1], [2]]
+	),
+	spec(
+		'pie',
+		[
+			{ channel: 'color', field: 0, measure: 'nominal' },
+			{ channel: 'theta', field: 1, measure: 'quantitative' }
+		],
+		[HOSTILE, HOSTILE],
+		[[HOSTILE], [1]]
+	),
+	spec(
+		'heatmap',
+		[
+			{ channel: 'x', field: 0, measure: 'nominal' },
+			{ channel: 'y', field: 1, measure: 'nominal' },
+			{ channel: 'color', field: 2, measure: 'quantitative' }
+		],
+		[HOSTILE, HOSTILE, HOSTILE],
+		[[HOSTILE], [HOSTILE], [1]]
+	)
+];
+
+group('options never build markup', () => {
+	it.each(ALL_KINDS.map((s) => [s.kind, s] as const))(
+		'%s uses rich-text tooltips and no formatter',
+		(_, s) => {
+			const option = toOption(s);
+			expect(option?.tooltip).toMatchObject({ renderMode: 'richText' });
+			// Plain data: a JSON round trip keeps everything, so there are no functions.
+			expect(json(option)).toEqual(option);
+			expect(JSON.stringify(option)).not.toContain('formatter');
+		}
+	);
+});
+
+group('compareValues', () => {
+	it('orders like the core: booleans, numbers, text by code point, missing last', () => {
+		const values = ['b', null, 10, true, 'a', 2, false, '😀', 'ｚ'];
+		expect([...values].sort(compareValues)).toEqual([
+			false,
+			true,
+			2,
+			10,
+			'a',
+			'b',
+			'ｚ',
+			'😀',
+			null
+		]);
 	});
 });
 

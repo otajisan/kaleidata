@@ -59,7 +59,8 @@ describe('isValidSpec', () => {
 		['columns of different lengths', (s: Loose) => s.data.columns[1].push(3)],
 		['a non-finite number', (s: Loose) => (s.data.columns[1][0] = Infinity)],
 		['an object as a value', (s: Loose) => (s.data.columns[0][0] = {})],
-		['a non-text field name', (s: Loose) => (s.data.fields[0] = 1)]
+		['a non-text field name', (s: Loose) => (s.data.fields[0] = 1)],
+		['a missing channel the kind needs', (s: Loose) => s.encodings.pop()]
 	])('rejects %s', (_, change) => {
 		expect(isValidSpec(broken(change))).toBe(false);
 	});

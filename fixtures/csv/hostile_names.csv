@@ -1,0 +1,6 @@
+"<img src=x onerror=window.pwned=1>",{a|b} {c},amount
+"<style>body{display:none}</style>",x,1
+"<script>window.pwned=1</script>",y,2
+"<style>body{display:none}</style>",x,3
+"{b} {a|c}",y,4
+"<script>window.pwned=1</script>",x,5

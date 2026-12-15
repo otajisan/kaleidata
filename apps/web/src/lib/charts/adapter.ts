@@ -171,14 +171,42 @@ function pie(spec: ChartSpec): ChartOption {
 	};
 }
 
-/** Distinct labels in order of first appearance, and the index of each. */
+/** Compares text by code point, as Rust orders `str`. */
+function compareText(a: string, b: string): number {
+	const x = [...a];
+	const y = [...b];
+	for (let i = 0; i < Math.min(x.length, y.length); i++) {
+		const d = (x[i]?.codePointAt(0) ?? 0) - (y[i]?.codePointAt(0) ?? 0);
+		if (d !== 0) return d;
+	}
+	return x.length - y.length;
+}
+
+const TYPE_ORDER = { boolean: 0, number: 1, string: 2 } as const;
+
+/**
+ * Orders cells as the core orders group keys: false before true, numbers by
+ * value, text (including ISO dates) by code point; missing values last.
+ */
+export function compareValues(a: Value, b: Value): number {
+	if (a === null || b === null) return (a === null ? 1 : 0) - (b === null ? 1 : 0);
+	const ta = TYPE_ORDER[typeof a as keyof typeof TYPE_ORDER];
+	const tb = TYPE_ORDER[typeof b as keyof typeof TYPE_ORDER];
+	if (ta !== tb) return ta - tb;
+	if (typeof a === 'string' && typeof b === 'string') return compareText(a, b);
+	return Number(a) - Number(b);
+}
+
+/** Distinct values in the core's order, as labels, and the index of each label. */
 function categories(values: Value[]): { names: string[]; index: Map<string, number> } {
-	const index = new Map<string, number>();
+	const distinct = new Map<string, Value>();
 	for (const value of values) {
 		const name = label(value);
-		if (!index.has(name)) index.set(name, index.size);
+		if (!distinct.has(name)) distinct.set(name, value);
 	}
-	return { names: [...index.keys()], index };
+	const sorted = [...distinct.entries()].sort(([, a], [, b]) => compareValues(a, b));
+	const names = sorted.map(([name]) => name);
+	return { names, index: new Map(names.map((name, i) => [name, i])) };
 }
 
 function heatmap(spec: ChartSpec): ChartOption {
@@ -192,7 +220,7 @@ function heatmap(spec: ChartSpec): ChartOption {
 		y.index.get(label(ys[i] ?? null)) ?? 0,
 		numeric(counts[i] ?? null) ?? 0
 	]);
-	const max = Math.max(1, ...data.map((d) => d[2] ?? 0));
+	const max = data.reduce((m, d) => Math.max(m, d[2] ?? 0), 1);
 	return {
 		animation: false,
 		grid: { ...grid, bottom: 48 },

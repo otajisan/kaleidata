@@ -67,3 +67,18 @@ test('data without any chart says so and lists the reasons', async ({ page }) =>
 	await expect(page.getByTestId('gallery-empty')).toBeVisible();
 	await expect(page.getByTestId('rejected-list')).toBeAttached();
 });
+
+test('names and values that look like HTML stay text, even in tooltips', async ({ page }) => {
+	const { errors, violations } = await load(page, 'csv/hostile_names.csv');
+	const styles = await page.locator('style').count();
+	const bar = page.locator('[data-testid="chart-card"][data-kind="bar"] canvas').first();
+	await expect(bar).toBeVisible();
+	const box = await bar.boundingBox();
+	if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await expect(page.getByTestId('gallery')).toContainText('<img src=x onerror=window.pwned=1>');
+	expect(await page.locator('main img').count()).toBe(0);
+	expect(await page.locator('style').count()).toBe(styles);
+	expect(await page.evaluate(() => 'pwned' in window)).toBe(false);
+	expect(await violations()).toEqual([]);
+	expect(errors).toEqual([]);
+});

@@ -104,10 +104,21 @@ function isEncoding(value: unknown, fieldCount: number): value is Encoding {
 	);
 }
 
+/** Channels each kind needs; the adapter relies on them. */
+const REQUIRED_CHANNELS: Record<ChartKind, readonly Channel[]> = {
+	table: [],
+	bar: ['x', 'y'],
+	line: ['x', 'y'],
+	scatter: ['x', 'y'],
+	pie: ['color', 'theta'],
+	heatmap: ['x', 'y', 'color']
+};
+
 /**
  * Checks that a value received from the worker is a ChartSpec this UI can
- * draw: the version, the kind, every encoding pointing at a field, and every
- * column having one value per row. Mirrors `ChartSpec::validate` in the core.
+ * draw: the version, the kind, every encoding pointing at a field, every
+ * column having one value per row (as `ChartSpec::validate` in the core), and
+ * the channels the kind needs.
  */
 export function isValidSpec(value: unknown): value is ChartSpec {
 	if (!isRecord(value) || value.spec_version !== SPEC_VERSION) return false;
@@ -119,8 +130,12 @@ export function isValidSpec(value: unknown): value is ChartSpec {
 	for (const column of columns) {
 		if (!Array.isArray(column) || column.length !== rows || !column.every(isValue)) return false;
 	}
-	return (
-		Array.isArray(value.encodings) &&
-		value.encodings.every((e: unknown) => isEncoding(e, fields.length))
-	);
+	if (
+		!Array.isArray(value.encodings) ||
+		!value.encodings.every((e: unknown) => isEncoding(e, fields.length))
+	) {
+		return false;
+	}
+	const channels = new Set(value.encodings.map((e) => e.channel));
+	return REQUIRED_CHANNELS[value.kind].every((c) => channels.has(c));
 }

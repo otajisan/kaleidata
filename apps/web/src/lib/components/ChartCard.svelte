@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { describe, toOption } from '../charts/adapter';
+	import { describe, KIND_LABELS, toOption, type ChartOption } from '../charts/adapter';
 	import type { ChartSpec } from '../spec';
 	import TableView from './TableView.svelte';
 
@@ -19,7 +19,16 @@
 	let visible = $state(false);
 	let failed = $state(false);
 
-	const title = $derived(describe(spec));
+	// The spec passed isValidSpec, so these should not throw; if they do, only
+	// this card shows a failure.
+	const built = $derived.by((): { title: string; option: ChartOption | null; ok: boolean } => {
+		try {
+			return { title: describe(spec), option: toOption(spec), ok: true };
+		} catch {
+			return { title: KIND_LABELS[spec.kind], option: null, ok: false };
+		}
+	});
+	const title = $derived(built.title);
 
 	onMount(() => {
 		if (!card) return;
@@ -36,7 +45,8 @@
 	// Draw while visible; dispose on leaving or when the spec changes.
 	$effect(() => {
 		const host = canvasHost;
-		const option = toOption(spec);
+		const option = built.option;
+		failed = !built.ok;
 		if (!visible || !host || !option) return;
 		let disposed = false;
 		let dispose = () => {};
@@ -44,7 +54,13 @@
 			.then(({ init }) => {
 				if (disposed) return;
 				const chart = init(host, undefined, { renderer: 'canvas' });
-				chart.setOption(option);
+				try {
+					chart.setOption(option);
+				} catch {
+					chart.dispose();
+					failed = true;
+					return;
+				}
 				const resize = new ResizeObserver(() => chart.resize());
 				resize.observe(host);
 				dispose = () => {
@@ -52,7 +68,9 @@
 					chart.dispose();
 				};
 			})
-			.catch(() => (failed = true));
+			.catch(() => {
+				if (!disposed) failed = true;
+			});
 		return () => {
 			disposed = true;
 			dispose();
@@ -67,10 +85,18 @@
 			{#if visible}
 				<TableView {spec} />
 			{/if}
-		{:else if failed}
-			<p>グラフを描画できませんでした。</p>
 		{:else}
-			<div class="chart" bind:this={canvasHost} role="img" aria-label={title}></div>
+			<!-- Kept mounted on failure, so that showing the message does not re-run the drawing. -->
+			<div
+				class="chart"
+				class:hidden={failed}
+				bind:this={canvasHost}
+				role="img"
+				aria-label={title}
+			></div>
+			{#if failed}
+				<p>グラフを描画できませんでした。</p>
+			{/if}
 		{/if}
 	</div>
 </article>
@@ -99,5 +125,9 @@
 	.chart {
 		width: 100%;
 		height: 100%;
+	}
+
+	.hidden {
+		display: none;
 	}
 </style>
