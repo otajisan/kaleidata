@@ -32,7 +32,7 @@ function fakeConnection(behavior: AnalyzeResult | 'crash' | 'reject' | 'hang') {
 	failed.catch(() => {});
 	const state = { terminated: false };
 	const api = {
-		version: () => Promise.resolve('0.0.0'),
+		version: () => (behavior === 'hang' ? new Promise<never>(() => {}) : Promise.resolve('0.0.0')),
 		analyze: async () => {
 			if (behavior === 'crash') {
 				reject(new Error('worker died'));
@@ -157,7 +157,7 @@ describe('CoreClient', () => {
 
 	it('starts the worker for the version and reuses it for analysis', async () => {
 		const { client, started } = clientWith(fakeConnection(ok([])).connection);
-		await expect(client.version()).resolves.toBe('0.0.0');
+		await expect(client.version()).resolves.toEqual({ status: 'ok', version: '0.0.0' });
 		await client.analyze(new ArrayBuffer(1));
 		expect(started.count).toBe(1);
 	});
@@ -166,6 +166,14 @@ describe('CoreClient', () => {
 		const client = new CoreClient(() => {
 			throw new Error('blocked');
 		});
-		await expect(client.version()).resolves.toBeNull();
+		await expect(client.version()).resolves.toEqual({ status: 'failed' });
+	});
+
+	it('reports a version request cut short by a cancel as stopped, not failed', async () => {
+		const hanging = fakeConnection('hang');
+		const { client } = clientWith(hanging.connection);
+		const pending = client.version();
+		client.terminate();
+		await expect(pending).resolves.toEqual({ status: 'stopped' });
 	});
 });

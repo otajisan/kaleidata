@@ -57,6 +57,10 @@ export type ClientAnalyzeResult =
 	  })
 	| ClientError;
 
+/** Result of `CoreClient.version`. */
+export type VersionResult =
+	{ status: 'ok'; version: string } | { status: 'stopped' } | { status: 'failed' };
+
 /** Options of `CoreClient.analyze`. */
 export interface AnalyzeOptions {
 	/** Seed for sampling. */
@@ -80,11 +84,12 @@ export class CoreClient {
 	}
 
 	/**
-	 * Starts the worker if needed and returns the core version, or `null` if
-	 * the worker failed. Call it early so that the worker and the WASM module
-	 * are loaded before the first file arrives.
+	 * Starts the worker if needed and returns the core version. Call it early
+	 * so that the worker and the WASM module are loaded before the first file
+	 * arrives. `stopped` means the worker was stopped meanwhile (cancel or
+	 * timeout), which says nothing about whether it works.
 	 */
-	async version(): Promise<string | null> {
+	async version(): Promise<VersionResult> {
 		try {
 			const live = (this.#live ??= start(this.#connect()));
 			const version = await Promise.race([
@@ -92,9 +97,10 @@ export class CoreClient {
 				live.connection.failed,
 				live.stopped
 			]);
-			return typeof version === 'string' ? version : null;
+			if (typeof version === 'string') return { status: 'ok', version };
+			return version.kind === 'internal' ? { status: 'failed' } : { status: 'stopped' };
 		} catch {
-			return null;
+			return { status: 'failed' };
 		}
 	}
 

@@ -29,12 +29,20 @@
 	// Each load gets a number; results of older loads are ignored.
 	let current = 0;
 
+	/** Shows the core version, starting the worker if needed. */
+	async function showVersion() {
+		const result = await client.version();
+		if (result.status === 'ok') {
+			coreVersion = result.version;
+			coreFailed = false;
+		} else if (result.status === 'failed') {
+			coreFailed = true;
+		}
+	}
+
 	onMount(() => {
 		// Starts the worker now, so that loading a file needs no further requests.
-		void client.version().then((v) => {
-			if (v === null) coreFailed = true;
-			else coreVersion = v;
-		});
+		void showVersion();
 		return () => client.terminate();
 	});
 
@@ -57,6 +65,9 @@
 		const result = await client.analyze(buffer);
 		if (id !== current) return;
 		if (result.status === 'ok') {
+			// The worker works, whatever an earlier start-up attempt said.
+			coreFailed = false;
+			if (coreVersion === null) void showVersion();
 			load = {
 				status: 'done',
 				fileName: file.name,
