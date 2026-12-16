@@ -930,6 +930,15 @@ fn series_counts_are_bounded() {
 fn series_left_after_skipping_missing_rows_are_counted() {
     // `b` only appears where the category is missing: one series is left.
     let one_series = table("c,s,n\na,x,1\nb,x,2\n,y,3\n,y,4\n");
+    let listed = |table: &Table| {
+        SeriesBarRule.candidates(&table.schema).contains(&binding(&[
+            (Channel::X, 0),
+            (Channel::Color, 1),
+            (Channel::Y, 2),
+        ]))
+    };
+    // Both tables pass the schema conditions; only building finds out.
+    assert!(listed(&one_series));
     assert_eq!(
         series_bar_of(&one_series, Some(2)),
         Err(Unrepresentable::TooFewCategories {
@@ -940,6 +949,7 @@ fn series_left_after_skipping_missing_rows_are_counted() {
     );
     // `b` only appears where the series is missing: one category is left.
     let one_category = table("c,s,n\na,x,1\na,y,2\nb,,3\nb,,4\n");
+    assert!(listed(&one_category));
     assert_eq!(
         series_bar_of(&one_category, Some(2)),
         Err(Unrepresentable::TooFewCategories {

@@ -602,19 +602,17 @@ fn series_spec(
     // or color), so count what is left: one series or one category is not
     // a chart with series.
     for (column, keys) in [(x, &grouped.x), (color, &grouped.y)] {
-        let mut distinct: Vec<&Value> = Vec::new();
-        for key in keys {
-            if !distinct.contains(&key) {
-                distinct.push(key);
-            }
-        }
-        if distinct.len() < 2 {
-            return Err(Unrepresentable::TooFewCategories {
-                column,
-                min: 2,
-                actual: distinct.len() as u64,
-            });
-        }
+        // Two distinct keys are enough; stop at the first that differs.
+        let actual = match keys.first() {
+            None => 0,
+            Some(first) if keys.iter().any(|k| k != first) => continue,
+            Some(_) => 1,
+        };
+        return Err(Unrepresentable::TooFewCategories {
+            column,
+            min: 2,
+            actual,
+        });
     }
     // Stacked bars add up to a whole: sums or counts with no negative part.
     let stack = kind == ChartKind::Bar
