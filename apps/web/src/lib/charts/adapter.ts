@@ -14,7 +14,8 @@ import type {
 	HeatmapSeriesOption,
 	LineSeriesOption,
 	PieSeriesOption,
-	ScatterSeriesOption
+	ScatterSeriesOption,
+	TreemapSeriesOption
 } from 'echarts/charts';
 import type {
 	GridComponentOption,
@@ -34,6 +35,7 @@ export type ChartOption = ComposeOption<
 	| ScatterSeriesOption
 	| PieSeriesOption
 	| HeatmapSeriesOption
+	| TreemapSeriesOption
 	| GridComponentOption
 	| LegendComponentOption
 	| TooltipComponentOption
@@ -48,7 +50,8 @@ export const KIND_LABELS: Record<ChartKind, string> = {
 	pie: '円グラフ',
 	heatmap: 'ヒートマップ',
 	histogram: 'ヒストグラム',
-	boxplot: '箱ひげ図'
+	boxplot: '箱ひげ図',
+	treemap: 'ツリーマップ'
 };
 
 const AGGREGATE_LABELS: Record<Aggregate, string> = {
@@ -125,6 +128,10 @@ export function describe(spec: ChartSpec): string {
 			return `${kind}: ${fieldName(spec, 'color')} × ${measureName(spec, 'theta')}`;
 		case 'heatmap':
 			return `${kind}: ${fieldName(spec, 'x')} × ${fieldName(spec, 'y')}（件数）`;
+		case 'treemap': {
+			const nested = hasChannel(spec, 'detail') ? ` > ${fieldName(spec, 'detail')}` : '';
+			return `${kind}: ${fieldName(spec, 'color')}${nested} × ${measureName(spec, 'size')}`;
+		}
 		case 'histogram':
 			return `${kind}: ${fieldName(spec, 'x')}（件数）`;
 		case 'boxplot':
@@ -150,9 +157,13 @@ const tooltip = (trigger: 'item' | 'axis'): TooltipComponentOption => ({
 const grid: GridComponentOption = { containLabel: true, left: 8, right: 16, top: 32, bottom: 8 };
 const base = { animation: false, grid };
 
+function hasChannel(spec: ChartSpec, channel: Channel): boolean {
+	return spec.encodings.some((e) => e.channel === channel);
+}
+
 /** True if the `color` channel splits the chart into series (ADR-0013). */
 function hasSeries(spec: ChartSpec): boolean {
-	return spec.encodings.some((e) => e.channel === 'color');
+	return hasChannel(spec, 'color');
 }
 
 /** Rows grouped by series, in the core's order of the series keys. */
@@ -305,6 +316,76 @@ function pie(spec: ChartSpec): ChartOption {
 					name: label(name),
 					value: numeric(values[i] ?? null) ?? 0
 				}))
+			}
+		]
+	};
+}
+
+interface TreemapNode {
+	name: string;
+	value: number;
+	children?: TreemapNode[];
+}
+
+/**
+ * Rectangles per category, and per `detail` within each category when the
+ * spec has one (ADR-0015). Rows of a nested treemap come sorted by category,
+ * so the children of a category are its consecutive rows.
+ */
+export function treemapNodes(spec: ChartSpec): TreemapNode[] {
+	const names = column(spec, 'color');
+	const values = column(spec, 'size');
+	const node = (name: Value, i: number): TreemapNode => ({
+		name: label(name),
+		value: numeric(values[i] ?? null) ?? 0
+	});
+	if (!hasChannel(spec, 'detail')) return names.map(node);
+	const details = column(spec, 'detail');
+	const parents = new Map<string, TreemapNode & { children: TreemapNode[] }>();
+	names.forEach((name, i) => {
+		const key = label(name);
+		let parent = parents.get(key);
+		if (!parent) {
+			parent = { name: key, value: 0, children: [] };
+			parents.set(key, parent);
+		}
+		const child = node(details[i] ?? null, i);
+		parent.children.push(child);
+		parent.value += child.value;
+	});
+	return [...parents.values()];
+}
+
+function treemap(spec: ChartSpec): ChartOption {
+	const nested = hasChannel(spec, 'detail');
+	return {
+		animation: false,
+		tooltip: tooltip('item'),
+		series: [
+			{
+				type: 'treemap',
+				name: measureName(spec, 'size'),
+				data: treemapNodes(spec),
+				// A card is too small to zoom into; show everything at once.
+				roam: false,
+				nodeClick: false,
+				breadcrumb: { show: false },
+				top: 8,
+				right: 8,
+				bottom: 8,
+				left: 8,
+				// Level 0 is the root; level 1 holds the categories. With details,
+				// each category shows its name in a header above its children.
+				levels: nested
+					? [
+							{ itemStyle: { gapWidth: 2 } },
+							{
+								itemStyle: { borderColor: '#fff', borderWidth: 2, gapWidth: 1 },
+								upperLabel: { show: true, height: 18 }
+							},
+							{ itemStyle: { borderColor: '#fff', borderWidth: 1 } }
+						]
+					: [{ itemStyle: { gapWidth: 1 } }]
 			}
 		]
 	};
@@ -481,5 +562,7 @@ export function toOption(spec: ChartSpec): ChartOption | null {
 			return histogram(spec);
 		case 'boxplot':
 			return boxplot(spec);
+		case 'treemap':
+			return treemap(spec);
 	}
 }

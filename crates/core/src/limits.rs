@@ -10,6 +10,14 @@ pub const MAX_BAR_CATEGORIES: u64 = 50;
 /// Most slices in a pie chart.
 pub const MAX_PIE_SLICES: u64 = 12;
 
+/// Most rectangles at the top level of a treemap (the `color` categories).
+pub const MAX_TREEMAP_CATEGORIES: u64 = 50;
+
+/// Most rectangles within each top-level rectangle of a treemap (the
+/// `detail` categories), so that there are at most
+/// `MAX_TREEMAP_CATEGORIES * MAX_TREEMAP_DETAILS` in all.
+pub const MAX_TREEMAP_DETAILS: u64 = 20;
+
 /// Most categories on each axis of a heatmap.
 pub const MAX_HEATMAP_CATEGORIES: u64 = 50;
 

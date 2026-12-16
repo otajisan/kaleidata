@@ -1,5 +1,6 @@
 //! The basic chart rules: table, bar, line, scatter, pie, heatmap,
-//! histogram, box plot, bars and lines with series, and bubble charts.
+//! histogram, box plot, bars and lines with series, bubble charts and
+//! treemaps.
 //!
 //! Each rule declares its conditions in a `Conditions` constant and builds
 //! its `ChartSpec` from aggregated or sampled data.
@@ -17,7 +18,7 @@ use crate::limits::{
     MAX_BAR_CATEGORIES, MAX_BOXPLOT_CATEGORIES, MAX_BOXPLOT_OUTLIERS, MAX_BUBBLE_POINTS,
     MAX_HEATMAP_CATEGORIES, MAX_HISTOGRAM_BINS, MAX_LINE_POINTS, MAX_PIE_SLICES,
     MAX_SCATTER_POINTS, MAX_SERIES, MAX_SERIES_BAR_CATEGORIES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
-    MIN_BOXPLOT_ROWS, MIN_HISTOGRAM_VALUES,
+    MAX_TREEMAP_CATEGORIES, MAX_TREEMAP_DETAILS, MIN_BOXPLOT_ROWS, MIN_HISTOGRAM_VALUES,
 };
 use crate::rule::{Binding, ChartRule, Unrepresentable};
 use crate::schema::{MeasureType, Schema};
@@ -314,6 +315,29 @@ impl ChartRule for ScatterRule {
     }
 }
 
+/// Checks that aggregated `values` can be parts of a whole (pie slices,
+/// treemap areas): none is negative and their total is positive and finite.
+/// `column` is the one a `NotPositive` reason names.
+fn parts_of_a_whole(values: &[Value], column: usize) -> Result<(), Unrepresentable> {
+    let mut total = 0.0;
+    for v in values {
+        if let Value::Number(n) = v {
+            if *n < 0.0 {
+                return Err(Unrepresentable::NotPositive { column });
+            }
+            total += n;
+        }
+    }
+    // Proportions need a finite total.
+    if !total.is_finite() {
+        return Err(Unrepresentable::InvalidSpec);
+    }
+    if total <= 0.0 {
+        return Err(Unrepresentable::NotPositive { column });
+    }
+    Ok(())
+}
+
 /// Slices per category: the row count, or the sum of a non-negative column
 /// whose sum means something (ADR-0009).
 pub struct PieRule;
@@ -350,26 +374,7 @@ impl ChartRule for PieRule {
         }
         let (value_name, aggregate, keys, values) = category_totals(table, category, value)?;
         // A slice cannot be negative, and an all-zero pie shows nothing.
-        let mut total = 0.0;
-        for v in &values {
-            if let Value::Number(n) = v {
-                if *n < 0.0 {
-                    return Err(Unrepresentable::NotPositive {
-                        column: value.unwrap_or(category),
-                    });
-                }
-                total += n;
-            }
-        }
-        // Slice proportions need a finite total.
-        if !total.is_finite() {
-            return Err(Unrepresentable::InvalidSpec);
-        }
-        if total <= 0.0 {
-            return Err(Unrepresentable::NotPositive {
-                column: value.unwrap_or(category),
-            });
-        }
+        parts_of_a_whole(&values, value.unwrap_or(category))?;
         let measure = table
             .schema
             .column(category)
@@ -585,6 +590,21 @@ impl ChartRule for BoxplotRule {
     }
 }
 
+/// Checks that the grouped `keys` of `column` hold at least two distinct
+/// values. Stops at the first key that differs from the first one.
+fn two_distinct(column: usize, keys: &[Value]) -> Result<(), Unrepresentable> {
+    let actual = match keys.first() {
+        None => 0,
+        Some(first) if keys.iter().any(|k| k != first) => return Ok(()),
+        Some(_) => 1,
+    };
+    Err(Unrepresentable::TooFewCategories {
+        column,
+        min: 2,
+        actual,
+    })
+}
+
 /// The series of a chart (ADR-0013): the `x` keys, the `color` keys and the
 /// aggregated values per (x, color) cell, as long-form fields.
 fn series_spec(
@@ -601,19 +621,8 @@ fn series_spec(
     // The schema counts values on rows that grouping may skip (a missing x
     // or color), so count what is left: one series or one category is not
     // a chart with series.
-    for (column, keys) in [(x, &grouped.x), (color, &grouped.y)] {
-        // Two distinct keys are enough; stop at the first that differs.
-        let actual = match keys.first() {
-            None => 0,
-            Some(first) if keys.iter().any(|k| k != first) => continue,
-            Some(_) => 1,
-        };
-        return Err(Unrepresentable::TooFewCategories {
-            column,
-            min: 2,
-            actual,
-        });
-    }
+    two_distinct(x, &grouped.x)?;
+    two_distinct(color, &grouped.y)?;
     // Stacked bars add up to a whole: sums or counts with no negative part.
     let stack = kind == ChartKind::Bar
         && aggregate != Aggregate::Mean
@@ -810,4 +819,134 @@ impl ChartRule for BubbleRule {
             vec![column(x)?, column(y)?, column(size)?],
         ))
     }
+}
+
+/// Rectangles whose areas are the row counts or sums per category
+/// (ADR-0015).
+pub struct TreemapRule;
+
+impl TreemapRule {
+    const CONDITIONS: Conditions = Conditions {
+        channels: &[
+            channel(
+                Channel::Color,
+                CATEGORICAL,
+                2,
+                MAX_TREEMAP_CATEGORIES,
+                false,
+            ),
+            channel(Channel::Size, QUANTITATIVE, 1, u64::MAX, true),
+        ],
+        min_rows: 2,
+        symmetric: false,
+    };
+}
+
+impl ChartRule for TreemapRule {
+    fn kind(&self) -> ChartKind {
+        ChartKind::Treemap
+    }
+
+    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+        Self::CONDITIONS.candidates(schema)
+    }
+
+    fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
+        Self::CONDITIONS.check(&table.schema, binding)?;
+        treemap_spec(table, binding)
+    }
+}
+
+/// A treemap whose rectangles are split again by a second category on
+/// `detail` (ADR-0015). A separate rule from `TreemapRule`, so that it
+/// follows the plain treemap of the same columns in the gallery.
+pub struct NestedTreemapRule;
+
+impl NestedTreemapRule {
+    const CONDITIONS: Conditions = Conditions {
+        channels: &[
+            channel(
+                Channel::Color,
+                CATEGORICAL,
+                2,
+                MAX_TREEMAP_CATEGORIES,
+                false,
+            ),
+            channel(Channel::Detail, CATEGORICAL, 2, MAX_TREEMAP_DETAILS, false),
+            channel(Channel::Size, QUANTITATIVE, 1, u64::MAX, true),
+        ],
+        min_rows: 2,
+        symmetric: false,
+    };
+}
+
+impl ChartRule for NestedTreemapRule {
+    fn kind(&self) -> ChartKind {
+        ChartKind::Treemap
+    }
+
+    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+        Self::CONDITIONS.candidates(schema)
+    }
+
+    fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
+        Self::CONDITIONS.check(&table.schema, binding)?;
+        treemap_spec(table, binding)
+    }
+}
+
+/// Builds a treemap from `color`, an optional `detail` and an optional
+/// `size` (the row count without one). The binding's conditions are already
+/// checked.
+fn treemap_spec(table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
+    let category = bound(binding, Channel::Color)?;
+    let detail = binding.channels.get(&Channel::Detail).copied();
+    let value = binding.channels.get(&Channel::Size).copied();
+    // Areas are parts of a whole, as pie slices (ADR-0009).
+    if let Some(column) = value
+        && !is_additive(table, column)
+    {
+        return Err(Unrepresentable::NotAdditive { column });
+    }
+    let aggregate = value_aggregate(table, value);
+    let measure = |column: usize| {
+        table
+            .schema
+            .column(column)
+            .map_or(MeasureType::Nominal, |c| c.measure)
+    };
+    let mut encodings = vec![encoding(Channel::Color, 0, measure(category))];
+    let mut fields = vec![name(table, category)?];
+    let mut columns = Vec::with_capacity(3);
+    let values = match detail {
+        None => {
+            let grouped = group_by(table, category, value, aggregate)?;
+            columns.push(grouped.keys);
+            grouped.values
+        }
+        Some(detail) => {
+            let grouped = group_by2(table, category, detail, value, aggregate)?;
+            // Rows with a missing key are skipped, so count what is left:
+            // one category or one detail is not a nested treemap.
+            two_distinct(category, &grouped.x)?;
+            two_distinct(detail, &grouped.y)?;
+            encodings.push(encoding(Channel::Detail, 1, measure(detail)));
+            fields.push(name(table, detail)?);
+            columns.push(grouped.x);
+            columns.push(grouped.y);
+            grouped.values
+        }
+    };
+    // An area cannot be negative, and an all-zero treemap shows nothing.
+    parts_of_a_whole(&values, value.unwrap_or(category))?;
+    encodings.push(Encoding {
+        aggregate: Some(aggregate),
+        ..encoding(Channel::Size, columns.len(), MeasureType::Quantitative)
+    });
+    fields.push(match value {
+        Some(column) => name(table, column)?,
+        None => COUNT_FIELD.to_owned(),
+    });
+    columns.push(values);
+    Ok(spec(ChartKind::Treemap, encodings, fields, columns))
 }

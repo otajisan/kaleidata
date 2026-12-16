@@ -38,7 +38,8 @@ test('the gallery shows a card for every chart kind and draws visible ones', asy
 		'pie',
 		'heatmap',
 		'histogram',
-		'boxplot'
+		'boxplot',
+		'treemap'
 	]) {
 		await expect(cards.and(page.locator(`[data-kind="${kind}"]`)).first()).toBeAttached();
 	}
@@ -61,6 +62,15 @@ test('the gallery shows a card for every chart kind and draws visible ones', asy
 	const boxplot = cards.and(page.locator('[data-kind="boxplot"]')).first();
 	await boxplot.scrollIntoViewIfNeeded();
 	await expect(boxplot.locator('canvas')).toBeVisible();
+	// Treemaps, plain and nested by a second category.
+	for (const name of [/^ツリーマップ: region × /, /^ツリーマップ: region > product × /]) {
+		const treemap = cards
+			.and(page.locator('[data-kind="treemap"]'))
+			.filter({ has: page.getByRole('heading', { name }) })
+			.first();
+		await treemap.scrollIntoViewIfNeeded();
+		await expect(treemap.locator('canvas')).toBeVisible();
+	}
 	expect(await violations()).toEqual([]);
 	expect(errors).toEqual([]);
 });

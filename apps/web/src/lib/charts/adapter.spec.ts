@@ -8,7 +8,8 @@ import {
 	describe,
 	label,
 	MISSING_LABEL,
-	toOption
+	toOption,
+	treemapNodes
 } from './adapter';
 
 const spec = (
@@ -436,6 +437,68 @@ group('bubble', () => {
 	});
 });
 
+const treemap = spec(
+	'treemap',
+	[
+		{ channel: 'color', field: 0, measure: 'nominal' },
+		{ channel: 'size', field: 1, measure: 'quantitative', aggregate: 'sum' }
+	],
+	[HOSTILE, 'units'],
+	[
+		['a', 'b', null],
+		[3, null, 1]
+	]
+);
+
+const nestedTreemap = spec(
+	'treemap',
+	[
+		{ channel: 'color', field: 0, measure: 'nominal' },
+		{ channel: 'detail', field: 1, measure: 'nominal' },
+		{ channel: 'size', field: 2, measure: 'quantitative', aggregate: 'count' }
+	],
+	['region', HOSTILE, 'count'],
+	[
+		['N', 'N', 'S'],
+		['A', 'B', 'A'],
+		[5, 2, 3]
+	]
+);
+
+group('treemap', () => {
+	it('maps categories to rectangles sized by their amounts', () => {
+		expect(treemapNodes(treemap)).toEqual([
+			{ name: 'a', value: 3 },
+			{ name: 'b', value: 0 },
+			{ name: MISSING_LABEL, value: 1 }
+		]);
+		expect(toOption(treemap)).toMatchObject({
+			series: [{ type: 'treemap', name: 'units（合計）', roam: false, nodeClick: false }]
+		});
+	});
+
+	it('nests the details of each category under it, with the category total', () => {
+		expect(treemapNodes(nestedTreemap)).toEqual([
+			{
+				name: 'N',
+				value: 7,
+				children: [
+					{ name: 'A', value: 5 },
+					{ name: 'B', value: 2 }
+				]
+			},
+			{ name: 'S', value: 3, children: [{ name: 'A', value: 3 }] }
+		]);
+		const option = toOption(nestedTreemap) as { series: { levels: object[] }[] };
+		expect(option.series[0]?.levels[1]).toMatchObject({ upperLabel: { show: true } });
+	});
+
+	it('titles a treemap with its levels and amount', () => {
+		expect(describe(treemap)).toBe(`ツリーマップ: ${HOSTILE} × units（合計）`);
+		expect(describe(nestedTreemap)).toBe(`ツリーマップ: region > ${HOSTILE} × 件数`);
+	});
+});
+
 const ALL_KINDS: ChartSpec[] = [
 	bar,
 	spec(
@@ -477,6 +540,8 @@ const ALL_KINDS: ChartSpec[] = [
 	),
 	histogram,
 	boxplot,
+	treemap,
+	nestedTreemap,
 	seriesBar(true),
 	seriesLine,
 	bubble

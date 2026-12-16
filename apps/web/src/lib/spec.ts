@@ -17,9 +17,10 @@ export const CHART_KINDS = [
 	'pie',
 	'heatmap',
 	'histogram',
-	'boxplot'
+	'boxplot',
+	'treemap'
 ] as const;
-export const CHANNELS = ['x', 'x2', 'y', 'color', 'size', 'theta'] as const;
+export const CHANNELS = ['x', 'x2', 'y', 'color', 'size', 'theta', 'detail'] as const;
 export const MEASURES = ['quantitative', 'temporal', 'ordinal', 'nominal'] as const;
 export const AGGREGATES = [
 	'count',
@@ -143,7 +144,9 @@ const REQUIRED_CHANNELS: Record<ChartKind, readonly Channel[]> = {
 	heatmap: ['x', 'y', 'color'],
 	// Bins: start (x), end (x2) and count (y) per row (ADR-0010).
 	histogram: ['x', 'x2', 'y'],
-	boxplot: ['x', 'y']
+	boxplot: ['x', 'y'],
+	// Top-level categories (color) and their amounts (size); detail is optional (ADR-0015).
+	treemap: ['color', 'size']
 };
 
 /** Statistics a box plot carries on its `y` fields (ADR-0011). */
