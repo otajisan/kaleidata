@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 pub use conditions::{ChannelCondition, Conditions, MAX_MISSING_RATIO};
 pub use kinds::{BarRule, HeatmapRule, LineRule, PieRule, ScatterRule, TableRule};
 
+use crate::rank::rank;
 use crate::rule::{Binding, ChartRule, Unrepresentable};
 use crate::spec::{ChartKind, ChartSpec};
 use crate::table::Table;
@@ -32,10 +33,11 @@ pub struct Rejected {
 /// The result of trying every candidate of every basic rule.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Evaluation {
-    /// Charts that can be drawn, by kind and then by column order. Every spec
-    /// passed `ChartSpec::validate`.
+    /// Charts that can be drawn, in gallery order (`rank`, ADR-0007). Every
+    /// spec passed `ChartSpec::validate`.
     pub specs: Vec<ChartSpec>,
-    /// Candidates that could not be drawn, in the same order.
+    /// Candidates that could not be drawn, by kind and then in the order the
+    /// rule listed them.
     pub rejected: Vec<Rejected>,
 }
 
@@ -61,11 +63,10 @@ pub fn basic_rules(seed: u64) -> Vec<Box<dyn ChartRule>> {
     ]
 }
 
-/// Lists the candidates of every basic rule and builds each one.
-///
-/// Ordering is simple (kind, then column order); scoring comes in M2.
+/// Lists the candidates of every basic rule, builds each one and orders the
+/// charts for the gallery (`rank`, ADR-0007).
 pub fn evaluate(table: &Table, seed: u64) -> Evaluation {
-    let mut specs = Vec::new();
+    let mut built_specs = Vec::new();
     let mut rejected = Vec::new();
     for rule in basic_rules(seed) {
         for binding in rule.candidates(&table.schema) {
@@ -75,7 +76,7 @@ pub fn evaluate(table: &Table, seed: u64) -> Evaluation {
                     .map_err(|_| Unrepresentable::InvalidSpec)
             });
             match built {
-                Ok(spec) => specs.push(spec),
+                Ok(spec) => built_specs.push((spec, binding)),
                 Err(reason) => rejected.push(Rejected {
                     kind: rule.kind(),
                     binding,
@@ -84,5 +85,6 @@ pub fn evaluate(table: &Table, seed: u64) -> Evaluation {
             }
         }
     }
+    let specs = rank(built_specs, &table.schema);
     Evaluation { specs, rejected }
 }

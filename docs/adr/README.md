@@ -29,3 +29,4 @@ kaleidata の設計判断を記録する場所です。ライブラリの選定�
 | [0004](0004-chartspec-and-chartrule.md) | ChartSpec の形式と ChartRule trait | Accepted |
 | [0005](0005-table-representation.md) | Table は arrow-rs を使わず、独自の列指向で持つ | Accepted |
 | [0006](0006-text-encoding.md) | 文字コードの判定はコアで行い、変換はブラウザの TextDecoder に任せる | Accepted |
+| [0007](0007-candidate-ranking.md) | 候補の並び順は、説明できる係数の積と種類の分散で決める | Accepted |
