@@ -22,7 +22,7 @@ interface Loose {
 	spec_version: unknown;
 	kind: unknown;
 	encodings: Partial<
-		Record<'channel' | 'field' | 'measure' | 'aggregate' | 'time_unit', unknown>
+		Record<'channel' | 'field' | 'measure' | 'aggregate' | 'time_unit' | 'stack', unknown>
 	>[];
 	data: { fields: unknown[]; columns: unknown[][] };
 }
@@ -37,6 +37,12 @@ const broken = (change: (spec: Loose) => void): unknown => {
 describe('isValidSpec', () => {
 	it('accepts a valid spec', () => {
 		expect(isValidSpec(bar())).toBe(true);
+	});
+
+	it('accepts a stacked value encoding', () => {
+		const spec = bar();
+		spec.encodings[1] = { ...spec.encodings[1], stack: true };
+		expect(isValidSpec(spec)).toBe(true);
 	});
 
 	it('accepts a time unit on an encoding', () => {
@@ -116,6 +122,7 @@ describe('isValidSpec', () => {
 		['an unknown channel', (s: Loose) => (s.encodings[0].channel = 'z')],
 		['an unknown aggregate', (s: Loose) => (s.encodings[1].aggregate = 'p99')],
 		['an unknown time unit', (s: Loose) => (s.encodings[0].time_unit = 'decade')],
+		['a stack that is not a boolean', (s: Loose) => (s.encodings[1].stack = 'yes')],
 		['fewer columns than fields', (s: Loose) => s.data.columns.pop()],
 		['columns of different lengths', (s: Loose) => s.data.columns[1].push(3)],
 		['a non-finite number', (s: Loose) => (s.data.columns[1][0] = Infinity)],

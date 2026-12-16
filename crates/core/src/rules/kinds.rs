@@ -1,5 +1,5 @@
 //! The basic chart rules: table, bar, line, scatter, pie, heatmap,
-//! histogram and box plot.
+//! histogram, box plot, and bars and lines with series.
 //!
 //! Each rule declares its conditions in a `Conditions` constant and builds
 //! its `ChartSpec` from aggregated or sampled data.
@@ -8,14 +8,16 @@ use super::conditions::{
     CATEGORICAL, ChannelCondition, Conditions, MAX_MISSING_RATIO, QUANTITATIVE, TEMPORAL,
 };
 use crate::aggregate::{
-    cell_value, group_by, group_by2, group_over_time, group_values, is_additive, sample_rows,
+    cell_value, group_by, group_by2, group_by2_time, group_over_time, group_values, is_additive,
+    line_time_unit, sample_rows,
 };
 use crate::boxplot::box_stats;
 use crate::histogram::histogram;
 use crate::limits::{
     MAX_BAR_CATEGORIES, MAX_BOXPLOT_CATEGORIES, MAX_BOXPLOT_OUTLIERS, MAX_HEATMAP_CATEGORIES,
-    MAX_HISTOGRAM_BINS, MAX_LINE_POINTS, MAX_PIE_SLICES, MAX_SCATTER_POINTS, MAX_TABLE_COLUMNS,
-    MAX_TABLE_ROWS, MIN_BOXPLOT_ROWS, MIN_HISTOGRAM_VALUES,
+    MAX_HISTOGRAM_BINS, MAX_LINE_POINTS, MAX_PIE_SLICES, MAX_SCATTER_POINTS, MAX_SERIES,
+    MAX_SERIES_BAR_CATEGORIES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MIN_BOXPLOT_ROWS,
+    MIN_HISTOGRAM_VALUES,
 };
 use crate::rule::{Binding, ChartRule, Unrepresentable};
 use crate::schema::{MeasureType, Schema};
@@ -65,6 +67,7 @@ fn encoding(channel: Channel, field: usize, measure: MeasureType) -> Encoding {
         measure,
         aggregate: None,
         time_unit: None,
+        stack: false,
     }
 }
 
@@ -579,5 +582,158 @@ impl ChartRule for BoxplotRule {
             fields.push(value_name.clone());
         }
         Ok(spec(ChartKind::Boxplot, encodings, fields, columns.into()))
+    }
+}
+
+/// The series of a chart (ADR-0013): the `x` keys, the `color` keys and the
+/// aggregated values per (x, color) cell, as long-form fields.
+fn series_spec(
+    table: &Table,
+    kind: ChartKind,
+    x: (usize, Encoding),
+    color: usize,
+    y: Option<usize>,
+    unit: Option<crate::spec::TimeUnit>,
+) -> Result<ChartSpec, Unrepresentable> {
+    let (x, x_encoding) = x;
+    let aggregate = value_aggregate(table, y);
+    let grouped = group_by2_time(table, x, unit, color, y, aggregate)?;
+    // The schema counts values on rows that grouping may skip (a missing x
+    // or color), so count what is left: one series or one category is not
+    // a chart with series.
+    for (column, keys) in [(x, &grouped.x), (color, &grouped.y)] {
+        // Two distinct keys are enough; stop at the first that differs.
+        let actual = match keys.first() {
+            None => 0,
+            Some(first) if keys.iter().any(|k| k != first) => continue,
+            Some(_) => 1,
+        };
+        return Err(Unrepresentable::TooFewCategories {
+            column,
+            min: 2,
+            actual,
+        });
+    }
+    // Stacked bars add up to a whole: sums or counts with no negative part.
+    let stack = kind == ChartKind::Bar
+        && aggregate != Aggregate::Mean
+        && !grouped
+            .values
+            .iter()
+            .any(|v| matches!(v, Value::Number(n) if *n < 0.0));
+    let value_name = match y {
+        Some(column) => name(table, column)?,
+        None => COUNT_FIELD.to_owned(),
+    };
+    let color_measure = table
+        .schema
+        .column(color)
+        .map_or(MeasureType::Nominal, |c| c.measure);
+    Ok(spec(
+        kind,
+        vec![
+            x_encoding,
+            encoding(Channel::Color, 1, color_measure),
+            Encoding {
+                aggregate: Some(aggregate),
+                stack,
+                ..encoding(Channel::Y, 2, MeasureType::Quantitative)
+            },
+        ],
+        vec![name(table, x)?, name(table, color)?, value_name],
+        vec![grouped.x, grouped.y, grouped.values],
+    ))
+}
+
+/// Bars per category split into series by a second category (ADR-0013):
+/// stacked when they add up to a whole, side by side otherwise.
+pub struct SeriesBarRule;
+
+impl SeriesBarRule {
+    const CONDITIONS: Conditions = Conditions {
+        channels: &[
+            channel(Channel::X, CATEGORICAL, 2, MAX_SERIES_BAR_CATEGORIES, false),
+            channel(Channel::Color, CATEGORICAL, 2, MAX_SERIES, false),
+            channel(Channel::Y, QUANTITATIVE, 1, u64::MAX, true),
+        ],
+        min_rows: 2,
+        symmetric: false,
+    };
+}
+
+impl ChartRule for SeriesBarRule {
+    fn kind(&self) -> ChartKind {
+        ChartKind::Bar
+    }
+
+    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+        Self::CONDITIONS.candidates(schema)
+    }
+
+    fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
+        Self::CONDITIONS.check(&table.schema, binding)?;
+        let x = bound(binding, Channel::X)?;
+        let color = bound(binding, Channel::Color)?;
+        let y = binding.channels.get(&Channel::Y).copied();
+        let x_measure = table
+            .schema
+            .column(x)
+            .map_or(MeasureType::Nominal, |c| c.measure);
+        series_spec(
+            table,
+            ChartKind::Bar,
+            (x, encoding(Channel::X, 0, x_measure)),
+            color,
+            y,
+            None,
+        )
+    }
+}
+
+/// One line over time per series of a category (ADR-0013), grouped by the
+/// same time step as a single line (ADR-0009).
+pub struct SeriesLineRule;
+
+impl SeriesLineRule {
+    const CONDITIONS: Conditions = Conditions {
+        channels: &[
+            channel(Channel::X, TEMPORAL, 2, u64::MAX, false),
+            channel(Channel::Color, CATEGORICAL, 2, MAX_SERIES, false),
+            channel(Channel::Y, QUANTITATIVE, 1, u64::MAX, true),
+        ],
+        min_rows: 2,
+        symmetric: false,
+    };
+}
+
+impl ChartRule for SeriesLineRule {
+    fn kind(&self) -> ChartKind {
+        ChartKind::Line
+    }
+
+    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+        Self::CONDITIONS.candidates(schema)
+    }
+
+    fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
+        Self::CONDITIONS.check(&table.schema, binding)?;
+        let x = bound(binding, Channel::X)?;
+        let color = bound(binding, Channel::Color)?;
+        let y = binding.channels.get(&Channel::Y).copied();
+        let time_unit = line_time_unit(table, x, MAX_LINE_POINTS)?;
+        series_spec(
+            table,
+            ChartKind::Line,
+            (
+                x,
+                Encoding {
+                    time_unit,
+                    ..encoding(Channel::X, 0, MeasureType::Temporal)
+                },
+            ),
+            color,
+            y,
+            time_unit,
+        )
     }
 }

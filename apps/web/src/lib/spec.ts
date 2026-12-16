@@ -55,6 +55,8 @@ export interface Encoding {
 	aggregate?: Aggregate;
 	/** Time step the core grouped the values by; each value is the start of a step (ADR-0009). */
 	time_unit?: TimeUnit;
+	/** True if the series (split by `color`) are stacked, not side by side (ADR-0013). */
+	stack?: boolean;
 }
 
 export interface ChartSpec {
@@ -126,7 +128,8 @@ function isEncoding(value: unknown, fieldCount: number): value is Encoding {
 		(value.field as number) < fieldCount &&
 		isOneOf(MEASURES, value.measure) &&
 		(value.aggregate === undefined || isOneOf(AGGREGATES, value.aggregate)) &&
-		(value.time_unit === undefined || isOneOf(TIME_UNITS, value.time_unit))
+		(value.time_unit === undefined || isOneOf(TIME_UNITS, value.time_unit)) &&
+		(value.stack === undefined || typeof value.stack === 'boolean')
 	);
 }
 

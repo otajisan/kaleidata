@@ -304,6 +304,80 @@ group('boxplot', () => {
 	});
 });
 
+const seriesBar = (stack: boolean) =>
+	spec(
+		'bar',
+		[
+			{ channel: 'x', field: 0, measure: 'nominal' },
+			{ channel: 'color', field: 1, measure: 'nominal' },
+			{ channel: 'y', field: 2, measure: 'quantitative', aggregate: 'sum', stack }
+		],
+		['region', HOSTILE, 'units'],
+		[
+			['a', 'a', 'b'],
+			['x', 'y', 'y'],
+			[1, 2, 3]
+		]
+	);
+
+const seriesLine = spec(
+	'line',
+	[
+		{ channel: 'x', field: 0, measure: 'temporal', time_unit: 'month' },
+		{ channel: 'color', field: 1, measure: 'nominal' },
+		{ channel: 'y', field: 2, measure: 'quantitative', aggregate: 'mean' }
+	],
+	['date', 'region', 'price'],
+	[
+		['2024-01-01', '2024-01-01', '2024-02-01'],
+		['x', 'y', 'x'],
+		[1.5, 2.5, null]
+	]
+);
+
+group('series', () => {
+	it('maps a stacked bar spec to one stacked bar series per color, aligned by category', () => {
+		const option = toOption(seriesBar(true));
+		expect(option).toMatchObject({
+			legend: { type: 'plain' },
+			xAxis: { type: 'category', data: ['a', 'b'] },
+			series: [
+				{ type: 'bar', name: 'x', data: [1, null], stack: 'total' },
+				{ type: 'bar', name: 'y', data: [2, 3], stack: 'total' }
+			]
+		});
+	});
+
+	it('draws bars side by side when the core does not stack them', () => {
+		const option = toOption(seriesBar(false)) as { series: object[] };
+		expect(option.series).toHaveLength(2);
+		for (const series of option.series) expect(series).not.toHaveProperty('stack');
+	});
+
+	it('maps a line spec with series to one line per color', () => {
+		expect(toOption(seriesLine)).toMatchObject({
+			legend: { type: 'plain' },
+			xAxis: { type: 'time', name: 'date（月ごと）' },
+			series: [
+				{
+					type: 'line',
+					name: 'x',
+					data: [
+						['2024-01-01', 1.5],
+						['2024-02-01', null]
+					]
+				},
+				{ type: 'line', name: 'y', data: [['2024-01-01', 2.5]] }
+			]
+		});
+	});
+
+	it('names the series column in the title', () => {
+		expect(describe(seriesBar(true))).toBe(`棒グラフ: region × units（合計）、${HOSTILE}ごと`);
+		expect(describe(seriesLine)).toBe('折れ線グラフ: date（月ごと） × price（平均）、regionごと');
+	});
+});
+
 const ALL_KINDS: ChartSpec[] = [
 	bar,
 	spec(
@@ -344,7 +418,9 @@ const ALL_KINDS: ChartSpec[] = [
 		[[HOSTILE], [HOSTILE], [1]]
 	),
 	histogram,
-	boxplot
+	boxplot,
+	seriesBar(true),
+	seriesLine
 ];
 
 group('options never build markup', () => {

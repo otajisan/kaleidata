@@ -11,7 +11,12 @@ import {
 	PieChart,
 	ScatterChart
 } from 'echarts/charts';
-import { GridComponent, TooltipComponent, VisualMapComponent } from 'echarts/components';
+import {
+	GridComponent,
+	LegendPlainComponent,
+	TooltipComponent,
+	VisualMapComponent
+} from 'echarts/components';
 import { init, use } from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 
@@ -23,6 +28,7 @@ use([
 	HeatmapChart,
 	BoxplotChart,
 	GridComponent,
+	LegendPlainComponent,
 	TooltipComponent,
 	VisualMapComponent,
 	CanvasRenderer

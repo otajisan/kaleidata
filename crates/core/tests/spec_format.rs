@@ -29,6 +29,7 @@ fn sample_spec() -> ChartSpec {
                 measure: MeasureType::Nominal,
                 aggregate: None,
                 time_unit: None,
+                stack: false,
             },
             Encoding {
                 channel: Channel::Y,
@@ -36,6 +37,7 @@ fn sample_spec() -> ChartSpec {
                 measure: MeasureType::Quantitative,
                 aggregate: Some(Aggregate::Sum),
                 time_unit: None,
+                stack: false,
             },
         ],
         data: ChartData {
@@ -93,6 +95,7 @@ fn time_unit_is_a_snake_case_string_on_the_encoding() {
         measure: MeasureType::Temporal,
         aggregate: None,
         time_unit: Some(TimeUnit::Month),
+        stack: false,
     };
     round_trip(&encoding);
     assert_eq!(
@@ -143,6 +146,32 @@ fn boxplot_kind_and_statistics_are_snake_case_strings() {
             json!("outlier")
         ]
     );
+}
+
+#[test]
+fn stack_is_written_only_when_true() {
+    let mut encoding = Encoding {
+        channel: Channel::Y,
+        field: 2,
+        measure: MeasureType::Quantitative,
+        aggregate: Some(Aggregate::Sum),
+        time_unit: None,
+        stack: true,
+    };
+    round_trip(&encoding);
+    assert_eq!(
+        serde_json::to_value(&encoding).unwrap(),
+        json!({ "channel": "y", "field": 2, "measure": "quantitative", "aggregate": "sum", "stack": true })
+    );
+    encoding.stack = false;
+    assert_eq!(
+        serde_json::to_value(&encoding).unwrap(),
+        json!({ "channel": "y", "field": 2, "measure": "quantitative", "aggregate": "sum" })
+    );
+    let without: Encoding =
+        serde_json::from_value(json!({ "channel": "y", "field": 2, "measure": "quantitative" }))
+            .unwrap();
+    assert!(!without.stack);
 }
 
 #[test]
