@@ -92,6 +92,14 @@ export interface Rejected {
 	reason: { reason: string } & Record<string, unknown>;
 }
 
+/** Candidates of a kind that were left out by the cap and never tried (ADR-0016). */
+export interface Omitted {
+	kind: ChartKind;
+	count: number;
+	/** True if counting stopped at its limit, so there may be more than `count`. */
+	at_least: boolean;
+}
+
 export type InputFormat =
 	| { type: 'json' }
 	| { type: 'delimited'; delimiter: 'comma' | 'tab' | 'semicolon' | 'pipe'; has_header: boolean };
@@ -101,6 +109,7 @@ export interface Analysis {
 	schema: Schema;
 	specs: ChartSpec[];
 	rejected: Rejected[];
+	omitted: Omitted[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

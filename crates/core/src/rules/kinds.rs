@@ -20,7 +20,7 @@ use crate::limits::{
     MAX_SCATTER_POINTS, MAX_SERIES, MAX_SERIES_BAR_CATEGORIES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
     MAX_TREEMAP_CATEGORIES, MAX_TREEMAP_DETAILS, MIN_BOXPLOT_ROWS, MIN_HISTOGRAM_VALUES,
 };
-use crate::rule::{Binding, ChartRule, Unrepresentable};
+use crate::rule::{Binding, Candidates, ChartRule, Unrepresentable};
 use crate::schema::{MeasureType, Schema};
 use crate::spec::{Aggregate, Channel, ChartData, ChartKind, ChartSpec, Encoding, SPEC_VERSION};
 use crate::table::{Column, Table, Value};
@@ -127,9 +127,9 @@ impl ChartRule for TableRule {
         ChartKind::Table
     }
 
-    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+    fn candidates(&self, schema: &Schema) -> Candidates {
         if schema.columns.is_empty() {
-            return Vec::new();
+            return Candidates::default();
         }
         Self::CONDITIONS.candidates(schema)
     }
@@ -178,7 +178,7 @@ impl ChartRule for BarRule {
         ChartKind::Bar
     }
 
-    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+    fn candidates(&self, schema: &Schema) -> Candidates {
         Self::CONDITIONS.candidates(schema)
     }
 
@@ -227,7 +227,7 @@ impl ChartRule for LineRule {
         ChartKind::Line
     }
 
-    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+    fn candidates(&self, schema: &Schema) -> Candidates {
         Self::CONDITIONS.candidates(schema)
     }
 
@@ -281,7 +281,7 @@ impl ChartRule for ScatterRule {
         ChartKind::Scatter
     }
 
-    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+    fn candidates(&self, schema: &Schema) -> Candidates {
         Self::CONDITIONS.candidates(schema)
     }
 
@@ -358,7 +358,7 @@ impl ChartRule for PieRule {
         ChartKind::Pie
     }
 
-    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+    fn candidates(&self, schema: &Schema) -> Candidates {
         Self::CONDITIONS.candidates(schema)
     }
 
@@ -413,7 +413,7 @@ impl ChartRule for HeatmapRule {
         ChartKind::Heatmap
     }
 
-    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+    fn candidates(&self, schema: &Schema) -> Candidates {
         Self::CONDITIONS.candidates(schema)
     }
 
@@ -460,7 +460,7 @@ impl ChartRule for HistogramRule {
         ChartKind::Histogram
     }
 
-    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+    fn candidates(&self, schema: &Schema) -> Candidates {
         Self::CONDITIONS.candidates(schema)
     }
 
@@ -530,7 +530,7 @@ impl ChartRule for BoxplotRule {
         ChartKind::Boxplot
     }
 
-    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+    fn candidates(&self, schema: &Schema) -> Candidates {
         Self::CONDITIONS.candidates(schema)
     }
 
@@ -675,7 +675,7 @@ impl ChartRule for SeriesBarRule {
         ChartKind::Bar
     }
 
-    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+    fn candidates(&self, schema: &Schema) -> Candidates {
         Self::CONDITIONS.candidates(schema)
     }
 
@@ -720,7 +720,7 @@ impl ChartRule for SeriesLineRule {
         ChartKind::Line
     }
 
-    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+    fn candidates(&self, schema: &Schema) -> Candidates {
         Self::CONDITIONS.candidates(schema)
     }
 
@@ -771,7 +771,7 @@ impl ChartRule for BubbleRule {
         ChartKind::Scatter
     }
 
-    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+    fn candidates(&self, schema: &Schema) -> Candidates {
         Self::CONDITIONS.candidates(schema)
     }
 
@@ -847,7 +847,7 @@ impl ChartRule for TreemapRule {
         ChartKind::Treemap
     }
 
-    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+    fn candidates(&self, schema: &Schema) -> Candidates {
         Self::CONDITIONS.candidates(schema)
     }
 
@@ -885,7 +885,7 @@ impl ChartRule for NestedTreemapRule {
         ChartKind::Treemap
     }
 
-    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+    fn candidates(&self, schema: &Schema) -> Candidates {
         Self::CONDITIONS.candidates(schema)
     }
 

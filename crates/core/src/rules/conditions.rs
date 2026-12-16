@@ -1,8 +1,8 @@
 //! Declarative conditions of a chart rule, and the generic code that turns
 //! them into candidates and checks.
 
-use crate::limits::MAX_CANDIDATES_PER_KIND;
-use crate::rule::{Binding, Unrepresentable};
+use crate::limits::{MAX_CANDIDATES_PER_KIND, MAX_OMITTED_COUNT};
+use crate::rule::{Binding, Candidates, Unrepresentable};
 use crate::schema::{ColumnProfile, MeasureType, Schema};
 use crate::spec::Channel;
 
@@ -54,29 +54,39 @@ impl Conditions {
     /// the reason, but it is not extended further and it does not use up the
     /// room for bindings that pass. With too few rows, the empty binding alone
     /// is listed for the same reason. Passing and failing bindings are each
-    /// capped at `MAX_CANDIDATES_PER_KIND`; passing ones come first.
-    pub fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+    /// capped at `MAX_CANDIDATES_PER_KIND`; passing ones come first. The ones
+    /// beyond the caps are counted, up to `MAX_OMITTED_COUNT` (ADR-0016).
+    pub fn candidates(&self, schema: &Schema) -> Candidates {
         if schema.row_count < self.min_rows {
-            return vec![Binding::default()];
+            return Candidates {
+                bindings: vec![Binding::default()],
+                omitted: 0,
+            };
         }
         let mut found = Found::default();
         let mut current = Binding::default();
         self.extend(schema, 0, &mut current, &mut found);
         found.passing.extend(found.failing);
-        found.passing
+        Candidates {
+            bindings: found.passing,
+            omitted: found.omitted,
+        }
     }
 
     fn extend(&self, schema: &Schema, depth: usize, current: &mut Binding, found: &mut Found) {
         let Some(condition) = self.channels.get(depth) else {
-            if (!current.channels.is_empty() || self.channels.is_empty())
-                && found.passing.len() < MAX_CANDIDATES_PER_KIND
-            {
-                found.passing.push(current.clone());
+            if !current.channels.is_empty() || self.channels.is_empty() {
+                if found.passing.len() < MAX_CANDIDATES_PER_KIND {
+                    found.passing.push(current.clone());
+                } else {
+                    found.omitted += 1;
+                }
             }
             return;
         };
         for (index, profile) in schema.columns.iter().enumerate() {
-            if found.passing.len() >= MAX_CANDIDATES_PER_KIND {
+            // Past the cap, only the count goes on; stop once it is full too.
+            if found.omitted >= MAX_OMITTED_COUNT {
                 return;
             }
             if !condition.measures.contains(&profile.measure)
@@ -99,10 +109,12 @@ impl Conditions {
                 self.extend(schema, depth + 1, current, found);
             } else if found.failing.len() < MAX_CANDIDATES_PER_KIND {
                 found.failing.push(current.clone());
+            } else {
+                found.omitted += 1;
             }
             current.channels.remove(&condition.channel);
         }
-        if condition.optional {
+        if condition.optional && found.omitted < MAX_OMITTED_COUNT {
             self.extend(schema, depth + 1, current, found);
         }
     }
@@ -139,6 +151,8 @@ impl Conditions {
 struct Found {
     passing: Vec<Binding>,
     failing: Vec<Binding>,
+    /// Bindings beyond the caps, never built.
+    omitted: u64,
 }
 
 fn check_channel(

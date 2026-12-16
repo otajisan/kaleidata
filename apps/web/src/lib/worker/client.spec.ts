@@ -15,7 +15,8 @@ const analysis = (specs: unknown[]): Analysis => ({
 	format: { type: 'json' },
 	schema: { row_count: 1, columns: [] },
 	specs: specs as ChartSpec[],
-	rejected: []
+	rejected: [],
+	omitted: []
 });
 
 const ok = (specs: unknown[]): AnalyzeResult => ({
@@ -89,6 +90,21 @@ describe('CoreClient', () => {
 		const result = await client.analyze(new ArrayBuffer(1));
 		expect(result.status === 'ok' && result.analysis.specs).toEqual([table]);
 		expect(result.status === 'ok' && result.droppedSpecs).toBe(1);
+	});
+
+	it('treats missing debug lists as empty', async () => {
+		const result = ok([table]);
+		if (result.status !== 'ok') throw new Error('unreachable');
+		const partial = {
+			...result,
+			analysis: { ...result.analysis, rejected: undefined, omitted: 'x' }
+		} as unknown as AnalyzeResult;
+		const { client } = clientWith(fakeConnection(partial).connection);
+		const analyzed = await client.analyze(new ArrayBuffer(1));
+		expect(analyzed.status === 'ok' && analyzed.analysis).toMatchObject({
+			rejected: [],
+			omitted: []
+		});
 	});
 
 	it('passes read errors through without restarting the worker', async () => {

@@ -96,6 +96,21 @@ test('rejected candidates are listed only when asked for', async ({ page }) => {
 	await expect(list.getByRole('listitem').first()).toBeVisible();
 });
 
+test('rejected candidates are grouped by kind, with the ones never tried', async ({ page }) => {
+	// 12 numeric columns: 66 scatter plots and 660 bubble charts, beyond the cap.
+	const { errors, violations } = await load(page, 'csv/many_numbers.csv');
+	const list = page.getByTestId('rejected-list');
+	await expect(list.locator('summary')).toHaveText(/試していない候補 [\d,]+ 件/);
+	await list.locator('summary').click();
+	const scatter = list.getByTestId('rejected-group').and(page.locator('[data-kind="scatter"]'));
+	await expect(scatter.getByRole('heading', { name: /^散布図（\d+ 件）$/ })).toBeVisible();
+	await expect(scatter.getByTestId('omitted')).toHaveText(
+		'候補が多いため、ほかの 626 件は試していません'
+	);
+	expect(await violations()).toEqual([]);
+	expect(errors).toEqual([]);
+});
+
 test('data without any chart says so and lists the reasons', async ({ page }) => {
 	await load(page, 'csv/header_only.csv');
 	await expect(page.getByTestId('gallery-empty')).toBeVisible();

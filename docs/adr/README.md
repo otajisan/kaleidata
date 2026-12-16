@@ -38,3 +38,4 @@ kaleidata の設計判断を記録する場所です。ライブラリの選定�
 | [0013](0013-series.md) | 色で系列を分ける棒と折れ線は、既存の種類に color チャネルを足して表し、積み上げはコアが決める | Accepted |
 | [0014](0014-bubble.md) | バブルチャートは散布図に size チャネルを足して表し、大きさは面積で値を表す | Accepted |
 | [0015](0015-treemap.md) | ツリーマップは treemap の種類として足し、内側の階層は detail チャネルで表す | Accepted |
+| [0016](0016-omitted-candidates.md) | 上限で打ち切った候補は作らずに数え、ChartRule::candidates の戻り値で返す | Accepted |

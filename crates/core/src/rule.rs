@@ -19,6 +19,17 @@ pub struct Binding {
     pub channels: BTreeMap<Channel, usize>,
 }
 
+/// The candidate bindings of a rule (ADR-0016).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Candidates {
+    /// Bindings to build, passing ones first; at most
+    /// `MAX_CANDIDATES_PER_KIND` passing and as many failing ones.
+    pub bindings: Vec<Binding>,
+    /// Bindings left out by that cap and never built, counted up to
+    /// `MAX_OMITTED_COUNT` (so a count at the limit means "at least").
+    pub omitted: u64,
+}
+
 /// Why a candidate could not be turned into a chart.
 ///
 /// Reasons are shown in the debug list in the UI. They refer to columns by
@@ -118,8 +129,9 @@ pub trait ChartRule {
     fn kind(&self) -> ChartKind;
 
     /// Lists every column assignment that could be representable, judging from
-    /// the schema only (types, cardinality, missing ratio).
-    fn candidates(&self, schema: &Schema) -> Vec<Binding>;
+    /// the schema only (types, cardinality, missing ratio), and counts the ones
+    /// left out by the cap (ADR-0016).
+    fn candidates(&self, schema: &Schema) -> Candidates;
 
     /// Builds the chart from the actual data, or explains why it cannot.
     fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable>;

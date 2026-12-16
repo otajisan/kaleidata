@@ -73,3 +73,7 @@ pub trait ChartRule {
 - JSON の形は `crates/core/tests/spec_format.rs` のテストで固定する。形を変えるとテストが落ちるので、意図した変更なら ADR を更新する
 - 新しいグラフの種類は、`ChartKind` の追加・rule の実装・アダプター・テストで完結する
 - `serde`（derive）をコアの依存に加える。ライセンスは MIT OR Apache-2.0。`serde_json` はテストでだけ使う
+
+## 関連
+
+- `ChartRule::candidates` の戻り値は、[ADR-0016](0016-omitted-candidates.md) で、打ち切った候補の数も持つ `Candidates` に変えた

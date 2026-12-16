@@ -15,6 +15,7 @@ pub use kinds::{
     PieRule, ScatterRule, SeriesBarRule, SeriesLineRule, TableRule, TreemapRule,
 };
 
+use crate::limits::MAX_OMITTED_COUNT;
 use crate::rank::rank;
 use crate::rule::{Binding, ChartRule, Unrepresentable};
 use crate::spec::{ChartKind, ChartSpec};
@@ -33,6 +34,19 @@ pub struct Rejected {
     pub reason: Unrepresentable,
 }
 
+/// Candidates of one kind that were left out by `MAX_CANDIDATES_PER_KIND`
+/// and never tried (ADR-0016).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Omitted {
+    /// Kind of chart.
+    pub kind: ChartKind,
+    /// How many were left out, counted up to `MAX_OMITTED_COUNT` per rule.
+    pub count: u64,
+    /// True if a rule stopped counting at `MAX_OMITTED_COUNT`, so that there
+    /// may be more than `count`.
+    pub at_least: bool,
+}
+
 /// The result of trying every candidate of every basic rule.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Evaluation {
@@ -42,6 +56,9 @@ pub struct Evaluation {
     /// Candidates that could not be drawn, by kind and then in the order the
     /// rule listed them.
     pub rejected: Vec<Rejected>,
+    /// Kinds with candidates that were left out and never tried, in rule
+    /// order. Kinds with none are not listed.
+    pub omitted: Vec<Omitted>,
 }
 
 impl std::fmt::Debug for Evaluation {
@@ -50,6 +67,7 @@ impl std::fmt::Debug for Evaluation {
         f.debug_struct("Evaluation")
             .field("specs", &self.specs.len())
             .field("rejected", &self.rejected)
+            .field("omitted", &self.omitted)
             .finish()
     }
 }
@@ -78,8 +96,24 @@ pub fn basic_rules(seed: u64) -> Vec<Box<dyn ChartRule>> {
 pub fn evaluate(table: &Table, seed: u64) -> Evaluation {
     let mut built_specs = Vec::new();
     let mut rejected = Vec::new();
+    let mut omitted: Vec<Omitted> = Vec::new();
     for rule in basic_rules(seed) {
-        for binding in rule.candidates(&table.schema) {
+        let candidates = rule.candidates(&table.schema);
+        if candidates.omitted > 0 {
+            let at_least = candidates.omitted >= MAX_OMITTED_COUNT;
+            match omitted.iter_mut().find(|o| o.kind == rule.kind()) {
+                Some(entry) => {
+                    entry.count = entry.count.saturating_add(candidates.omitted);
+                    entry.at_least |= at_least;
+                }
+                None => omitted.push(Omitted {
+                    kind: rule.kind(),
+                    count: candidates.omitted,
+                    at_least,
+                }),
+            }
+        }
+        for binding in candidates.bindings {
             let built = rule.build(table, &binding).and_then(|spec| {
                 spec.validate()
                     .map(|()| spec)
@@ -96,5 +130,9 @@ pub fn evaluate(table: &Table, seed: u64) -> Evaluation {
         }
     }
     let specs = rank(built_specs, &table.schema);
-    Evaluation { specs, rejected }
+    Evaluation {
+        specs,
+        rejected,
+        omitted,
+    }
 }

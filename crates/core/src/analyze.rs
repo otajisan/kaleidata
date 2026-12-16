@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::infer::infer;
 use crate::read::{DelimitedOptions, Delimiter, read_delimited, read_json};
-use crate::rules::{Rejected, evaluate};
+use crate::rules::{Omitted, Rejected, evaluate};
 use crate::schema::Schema;
 use crate::spec::ChartSpec;
 
@@ -36,6 +36,8 @@ pub struct Analysis {
     pub specs: Vec<ChartSpec>,
     /// Candidates that could not be drawn, with index-only reasons.
     pub rejected: Vec<Rejected>,
+    /// Kinds with candidates left out by the cap and never tried (ADR-0016).
+    pub omitted: Vec<Omitted>,
 }
 
 // Hand-written: the schema and specs hold user data.
@@ -47,6 +49,7 @@ impl std::fmt::Debug for Analysis {
             .field("rows", &self.schema.row_count)
             .field("specs", &self.specs.len())
             .field("rejected", &self.rejected)
+            .field("omitted", &self.omitted)
             .finish()
     }
 }
@@ -92,6 +95,7 @@ pub fn analyze(text: &str, seed: u64) -> Result<Analysis> {
         schema: table.schema,
         specs: evaluation.specs,
         rejected: evaluation.rejected,
+        omitted: evaluation.omitted,
     })
 }
 

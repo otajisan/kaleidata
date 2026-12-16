@@ -146,9 +146,16 @@ export class CoreClient {
 			return result;
 		}
 		const specs = result.analysis.specs.filter(isValidSpec);
+		// The debug lists are optional: a malformed one is dropped, not fatal.
+		const list = <T>(value: T[] | undefined): T[] => (Array.isArray(value) ? value : []);
 		return {
 			...result,
-			analysis: { ...result.analysis, specs },
+			analysis: {
+				...result.analysis,
+				specs,
+				rejected: list(result.analysis.rejected),
+				omitted: list(result.analysis.omitted)
+			},
 			droppedSpecs: result.analysis.specs.length - specs.length
 		};
 	}

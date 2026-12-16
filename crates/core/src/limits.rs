@@ -59,6 +59,11 @@ pub const MAX_TABLE_ROWS: usize = 1_000;
 /// Most columns shown in a table chart.
 pub const MAX_TABLE_COLUMNS: usize = 100;
 
+/// Most left-out candidates counted per rule (ADR-0016). Counting walks the
+/// column combinations without building them; beyond this the count is shown
+/// as "at least".
+pub const MAX_OMITTED_COUNT: u64 = 10_000;
+
 /// Most candidates listed per kind of chart (and, separately, most rejected
 /// ones). Wide data has many column combinations; each candidate scans every
 /// row when built, and beyond this the gallery would be unusable anyway.
