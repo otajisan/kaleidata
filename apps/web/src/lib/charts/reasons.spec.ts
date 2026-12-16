@@ -38,6 +38,12 @@ describe('reasonText', () => {
 		);
 	});
 
+	it('explains why a quantity is not split into a pie', () => {
+		expect(reasonText(rejected({ reason: 'not_additive', column: 1 }), schema)).toBe(
+			'「n」は合計しても意味のない量（単価・率など）なので、円グラフにしません'
+		);
+	});
+
 	it('falls back for unknown reasons', () => {
 		expect(reasonText(rejected({ reason: 'something_new' }), schema)).toBe('表示できませんでした');
 	});

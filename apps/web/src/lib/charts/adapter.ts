@@ -21,7 +21,7 @@ import type {
 	VisualMapComponentOption
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
-import type { Aggregate, Channel, ChartKind, ChartSpec, Value } from '../spec';
+import type { Aggregate, Channel, ChartKind, ChartSpec, TimeUnit, Value } from '../spec';
 
 /** ECharts option made only of the parts registered in `echarts.ts`. */
 export type ChartOption = ComposeOption<
@@ -52,6 +52,15 @@ const AGGREGATE_LABELS: Record<Aggregate, string> = {
 	max: '最大'
 };
 
+const TIME_UNIT_LABELS: Record<TimeUnit, string> = {
+	minute: '分ごと',
+	hour: '時間ごと',
+	day: '日ごと',
+	week: '週ごと',
+	month: '月ごと',
+	year: '年ごと'
+};
+
 /** Label shown for a missing value. */
 export const MISSING_LABEL = '（欠損）';
 
@@ -80,10 +89,14 @@ function fieldName(spec: ChartSpec, channel: Channel): string {
 	return spec.data.fields[field(spec, channel)] ?? '';
 }
 
-/** Axis or value name with the aggregate, for example "units（合計）". */
+/**
+ * Axis or value name with the aggregate or time step, for example
+ * "units（合計）" or "date（月ごと）".
+ */
 function measureName(spec: ChartSpec, channel: Channel): string {
 	const encoding = spec.encodings.find((e) => e.channel === channel);
 	const name = fieldName(spec, channel);
+	if (encoding?.time_unit) return `${name}（${TIME_UNIT_LABELS[encoding.time_unit]}）`;
 	if (!encoding?.aggregate) return name;
 	if (encoding.aggregate === 'count') return AGGREGATE_LABELS.count;
 	return `${name}（${AGGREGATE_LABELS[encoding.aggregate]}）`;
@@ -100,7 +113,7 @@ export function describe(spec: ChartSpec): string {
 		case 'heatmap':
 			return `${kind}: ${fieldName(spec, 'x')} × ${fieldName(spec, 'y')}（件数）`;
 		default:
-			return `${kind}: ${fieldName(spec, 'x')} × ${measureName(spec, 'y')}`;
+			return `${kind}: ${measureName(spec, 'x')} × ${measureName(spec, 'y')}`;
 	}
 }
 
@@ -134,7 +147,7 @@ function line(spec: ChartSpec): ChartOption {
 	return {
 		...base,
 		tooltip: tooltip('axis'),
-		xAxis: { type: 'time', name: fieldName(spec, 'x') },
+		xAxis: { type: 'time', name: measureName(spec, 'x') },
 		yAxis: { type: 'value', name: measureName(spec, 'y'), scale: true },
 		series: [{ type: 'line', name: measureName(spec, 'y'), data, showSymbol: data.length <= 100 }]
 	};

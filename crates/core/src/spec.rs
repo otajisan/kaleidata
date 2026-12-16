@@ -66,6 +66,27 @@ pub enum Aggregate {
     Max,
 }
 
+/// Time step that temporal values were grouped by (ADR-0009). Each value of
+/// the field is then the start of its step: weeks start on Monday, months on
+/// the 1st and years on January 1st.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum TimeUnit {
+    /// One minute.
+    Minute,
+    /// One hour.
+    Hour,
+    /// One day.
+    Day,
+    /// One week, Monday to Sunday.
+    Week,
+    /// One calendar month.
+    Month,
+    /// One calendar year.
+    Year,
+}
+
 /// Mapping of one field of `data` to a channel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Encoding {
@@ -78,6 +99,9 @@ pub struct Encoding {
     /// Aggregation already applied by the core, if any (for axis labels).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aggregate: Option<Aggregate>,
+    /// Time step the core grouped temporal values by, if any (for axis labels).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_unit: Option<TimeUnit>,
 }
 
 /// Data to plot, already aggregated or sampled by the core. Stored by column.

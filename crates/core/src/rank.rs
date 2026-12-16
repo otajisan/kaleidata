@@ -302,12 +302,14 @@ mod tests {
                     field: 0,
                     measure: MeasureType::Nominal,
                     aggregate: None,
+                    time_unit: None,
                 },
                 Encoding {
                     channel: second,
                     field: 1,
                     measure: MeasureType::Quantitative,
                     aggregate: None,
+                    time_unit: None,
                 },
             ],
             data: ChartData {

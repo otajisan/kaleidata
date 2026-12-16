@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use kaleidata_core::{
     Aggregate, Binding, Channel, ChartData, ChartKind, ChartRule, ChartSpec, Column, ColumnProfile,
-    DataType, Encoding, Error, MeasureType, SPEC_VERSION, Schema, Table, TextColumn,
+    DataType, Encoding, Error, MeasureType, SPEC_VERSION, Schema, Table, TextColumn, TimeUnit,
     Unrepresentable, Value,
 };
 use serde::Serialize;
@@ -28,12 +28,14 @@ fn sample_spec() -> ChartSpec {
                 field: 0,
                 measure: MeasureType::Nominal,
                 aggregate: None,
+                time_unit: None,
             },
             Encoding {
                 channel: Channel::Y,
                 field: 1,
                 measure: MeasureType::Quantitative,
                 aggregate: Some(Aggregate::Sum),
+                time_unit: None,
             },
         ],
         data: ChartData {
@@ -80,6 +82,33 @@ fn chart_spec_json_shape_is_stable() {
                 "columns": [["a", "b", null], [1.5, 2.0, true]]
             }
         })
+    );
+}
+
+#[test]
+fn time_unit_is_a_snake_case_string_on_the_encoding() {
+    let encoding = Encoding {
+        channel: Channel::X,
+        field: 0,
+        measure: MeasureType::Temporal,
+        aggregate: None,
+        time_unit: Some(TimeUnit::Month),
+    };
+    round_trip(&encoding);
+    assert_eq!(
+        serde_json::to_value(&encoding).unwrap(),
+        json!({ "channel": "x", "field": 0, "measure": "temporal", "time_unit": "month" })
+    );
+    let unknown =
+        json!({ "channel": "x", "field": 0, "measure": "temporal", "time_unit": "decade" });
+    assert!(serde_json::from_value::<Encoding>(unknown).is_err());
+}
+
+#[test]
+fn not_additive_reason_has_a_column_only() {
+    assert_eq!(
+        serde_json::to_value(Unrepresentable::NotAdditive { column: 2 }).unwrap(),
+        json!({ "reason": "not_additive", "column": 2 })
     );
 }
 

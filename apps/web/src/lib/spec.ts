@@ -13,12 +13,14 @@ export const CHART_KINDS = ['table', 'bar', 'line', 'scatter', 'pie', 'heatmap']
 export const CHANNELS = ['x', 'y', 'color', 'size', 'theta'] as const;
 export const MEASURES = ['quantitative', 'temporal', 'ordinal', 'nominal'] as const;
 export const AGGREGATES = ['count', 'sum', 'mean', 'min', 'max'] as const;
+export const TIME_UNITS = ['minute', 'hour', 'day', 'week', 'month', 'year'] as const;
 export const DATA_TYPES = ['integer', 'float', 'boolean', 'date', 'date_time', 'string'] as const;
 
 export type ChartKind = (typeof CHART_KINDS)[number];
 export type Channel = (typeof CHANNELS)[number];
 export type MeasureType = (typeof MEASURES)[number];
 export type Aggregate = (typeof AGGREGATES)[number];
+export type TimeUnit = (typeof TIME_UNITS)[number];
 export type DataType = (typeof DATA_TYPES)[number];
 
 /** A cell: missing, a finite number, a boolean, or text (dates are ISO 8601 text). */
@@ -30,6 +32,8 @@ export interface Encoding {
 	field: number;
 	measure: MeasureType;
 	aggregate?: Aggregate;
+	/** Time step the core grouped the values by; each value is the start of a step (ADR-0009). */
+	time_unit?: TimeUnit;
 }
 
 export interface ChartSpec {
@@ -100,7 +104,8 @@ function isEncoding(value: unknown, fieldCount: number): value is Encoding {
 		(value.field as number) >= 0 &&
 		(value.field as number) < fieldCount &&
 		isOneOf(MEASURES, value.measure) &&
-		(value.aggregate === undefined || isOneOf(AGGREGATES, value.aggregate))
+		(value.aggregate === undefined || isOneOf(AGGREGATES, value.aggregate)) &&
+		(value.time_unit === undefined || isOneOf(TIME_UNITS, value.time_unit))
 	);
 }
 

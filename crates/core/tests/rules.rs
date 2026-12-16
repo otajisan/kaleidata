@@ -3,13 +3,13 @@
 use std::fmt::Write as _;
 
 use kaleidata_core::limits::{
-    MAX_BAR_CATEGORIES, MAX_CANDIDATES_PER_KIND, MAX_PIE_SLICES, MAX_SCATTER_POINTS,
-    MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
+    MAX_BAR_CATEGORIES, MAX_CANDIDATES_PER_KIND, MAX_LINE_POINTS, MAX_PIE_SLICES,
+    MAX_SCATTER_POINTS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
 };
-use kaleidata_core::rules::{BarRule, HeatmapRule, ScatterRule, TableRule};
+use kaleidata_core::rules::{BarRule, HeatmapRule, LineRule, PieRule, ScatterRule, TableRule};
 use kaleidata_core::{
     Aggregate, Binding, Channel, ChartKind, ChartRule, ChartSpec, DelimitedOptions, Evaluation,
-    Table, Unrepresentable, Value, evaluate, infer, read_delimited,
+    Table, TimeUnit, Unrepresentable, Value, evaluate, infer, read_delimited,
 };
 use proptest::prelude::*;
 
@@ -90,7 +90,8 @@ fn sales_gallery_order() {
     let evaluation = evaluate(&sales(), 7);
     // Pinned on purpose: change it only together with ADR-0007's factors.
     // The table leads; kinds alternate (KIND_DECAY); a line of counts that are
-    // all 1 per date is flat and sinks.
+    // all 1 per date is flat and sinks. Prices are not summed, so there are
+    // no price pies (ADR-0009).
     assert_eq!(
         gallery(&evaluation),
         [
@@ -102,16 +103,14 @@ fn sales_gallery_order() {
             "Scatter units,price",
             "Pie region,units",
             "Bar region,count",
-            "Pie region,price",
-            "Bar product,units",
             "Pie region,count",
-            "Bar product,price",
+            "Bar product,units",
             "Pie product,units",
-            "Pie product,price",
+            "Bar product,price",
             "Heatmap region,product,count",
             "Line date,count",
-            "Bar product,count",
             "Pie product,count",
+            "Bar product,count",
         ]
     );
 }
@@ -133,6 +132,62 @@ fn bar_sums_a_value_column() {
         .expect("buildable");
     assert_eq!(spec.data.fields, ["product", "units"]);
     assert_eq!(spec.encodings[1].aggregate, Some(Aggregate::Sum));
+}
+
+#[test]
+fn prices_are_averaged_and_never_pies() {
+    let spec = BarRule
+        .build(&sales(), &binding(&[(Channel::X, 0), (Channel::Y, 3)]))
+        .expect("buildable");
+    assert_eq!(spec.data.fields, ["region", "price"]);
+    assert_eq!(spec.encodings[1].aggregate, Some(Aggregate::Mean));
+
+    let line = LineRule
+        .build(&sales(), &binding(&[(Channel::X, 4), (Channel::Y, 2)]))
+        .expect("buildable");
+    assert_eq!(line.encodings[1].aggregate, Some(Aggregate::Sum));
+    assert_eq!(line.encodings[0].time_unit, None);
+
+    assert_eq!(
+        PieRule.build(
+            &sales(),
+            &binding(&[(Channel::Color, 0), (Channel::Theta, 3)])
+        ),
+        Err(Unrepresentable::NotAdditive { column: 3 })
+    );
+}
+
+#[test]
+fn long_lines_are_grouped_by_a_time_step() {
+    // About six years of days: more dates than MAX_LINE_POINTS, so weeks.
+    let mut csv = String::from("day,sales\n");
+    let mut date = (2021, 1, 1);
+    for i in 0..MAX_LINE_POINTS + 100 {
+        writeln!(csv, "{:04}-{:02}-{:02},{}", date.0, date.1, date.2, i % 5).expect("string");
+        date = next_day(date);
+    }
+    let evaluation = evaluate(&table(&csv), 0);
+    let lines = specs_of(&evaluation, ChartKind::Line);
+    assert!(!lines.is_empty());
+    for line in lines {
+        assert_eq!(line.encodings[0].time_unit, Some(TimeUnit::Week));
+        assert!(line.data.columns[0].len() <= MAX_LINE_POINTS);
+    }
+}
+
+fn next_day((y, m, d): (u32, u32, u32)) -> (u32, u32, u32) {
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let last = match m {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    match (d < last, m < 12) {
+        (true, _) => (y, m, d + 1),
+        (false, true) => (y, m + 1, 1),
+        (false, false) => (y + 1, 1, 1),
+    }
 }
 
 #[test]

@@ -7,9 +7,9 @@
 
 use std::collections::HashMap;
 
-use crate::date::{format_date, format_datetime};
+use crate::date::{civil_from_days, days_from_civil, format_date, format_datetime};
 use crate::rule::Unrepresentable;
-use crate::spec::Aggregate;
+use crate::spec::{Aggregate, TimeUnit};
 use crate::table::{Column, Table, Value};
 
 /// Rows grouped by one column, sorted by key.
@@ -55,17 +55,255 @@ pub fn group_by(
 ) -> Result<Grouped, Unrepresentable> {
     let keys = column(table, key)?;
     let values = numeric_values(table, value, aggregate)?;
-    let mut groups: HashMap<Key<'_>, Accumulator> = HashMap::new();
-    let mut skipped = 0;
+    Ok(group_rows(
+        keys.len(),
+        &|row| key_at(keys, row),
+        values.as_ref(),
+        aggregate,
+    ))
+}
+
+/// Groups rows by the time step `unit` of the temporal `key` column and
+/// aggregates the `value` column. Each key is the start of its step (ISO
+/// 8601): a date for days and longer steps, a date-time for minutes and
+/// hours. Rows with a missing time are skipped. See [`group_by`] for `value`
+/// and `aggregate`.
+///
+/// # Errors
+///
+/// As [`group_by`], and [`Unrepresentable::WrongMeasure`] if `key` is not a
+/// date or date-time column.
+pub fn group_by_time(
+    table: &Table,
+    key: usize,
+    unit: TimeUnit,
+    value: Option<usize>,
+    aggregate: Aggregate,
+) -> Result<Grouped, Unrepresentable> {
+    let keys = temporal(table, key)?;
+    let values = numeric_values(table, value, aggregate)?;
+    Ok(group_rows(
+        keys.len(),
+        &|row| step_at(keys, row, unit),
+        values.as_ref(),
+        aggregate,
+    ))
+}
+
+/// Number of time steps of `unit` from the earliest to the latest value of
+/// the temporal `key` column, both included; 0 if every value is missing.
+/// This bounds the number of groups [`group_by_time`] returns.
+///
+/// # Errors
+///
+/// [`Unrepresentable::MissingColumn`] if the column does not exist and
+/// [`Unrepresentable::WrongMeasure`] if it is not a date or date-time column.
+pub fn time_steps(table: &Table, key: usize, unit: TimeUnit) -> Result<u64, Unrepresentable> {
+    let keys = temporal(table, key)?;
+    let mut range: Option<(Key<'_>, Key<'_>)> = None;
     for row in 0..keys.len() {
-        let Some(group) = key_at(keys, row) else {
+        if let Some(step) = step_at(keys, row, unit) {
+            range = Some(range.map_or((step, step), |(lo, hi)| (lo.min(step), hi.max(step))));
+        }
+    }
+    Ok(range.map_or(0, |(first, last)| steps_between(first, last, unit)))
+}
+
+/// Groups a line chart's rows over time (ADR-0009): by each distinct time if
+/// there are at most `max_points` of them, otherwise by the finest step that
+/// gives at most `max_points` steps (minutes up to years for date-times,
+/// weeks up to years for dates). Returns the step used, if any.
+///
+/// # Errors
+///
+/// As [`group_by_time`], [`Unrepresentable::TooManyCategories`] if even
+/// years give more than `max_points` steps, and
+/// [`Unrepresentable::TooFewCategories`] if that finest step gives a single
+/// point. Without grouping, a single distinct time is returned as is: the
+/// line rule's conditions already ask for two.
+pub fn group_over_time(
+    table: &Table,
+    key: usize,
+    value: Option<usize>,
+    aggregate: Aggregate,
+    max_points: usize,
+) -> Result<(Grouped, Option<TimeUnit>), Unrepresentable> {
+    let units: &[TimeUnit] = match temporal(table, key)? {
+        Column::Date(_) => &[TimeUnit::Week, TimeUnit::Month, TimeUnit::Year],
+        _ => &[
+            TimeUnit::Minute,
+            TimeUnit::Hour,
+            TimeUnit::Day,
+            TimeUnit::Week,
+            TimeUnit::Month,
+            TimeUnit::Year,
+        ],
+    };
+    let distinct = table.schema.column(key).map_or(u64::MAX, |c| c.cardinality);
+    if distinct <= max_points as u64 {
+        // The cardinality is an exact count today; checking the result keeps
+        // this right if it ever becomes an estimate.
+        let grouped = group_by(table, key, value, aggregate)?;
+        if grouped.keys.len() <= max_points {
+            return Ok((grouped, None));
+        }
+    }
+    let mut steps = 0;
+    for &unit in units {
+        steps = time_steps(table, key, unit)?;
+        if steps <= max_points as u64 {
+            // Coarser steps give no more points, so a line of one point is
+            // not drawn at all.
+            if steps < 2 {
+                return Err(Unrepresentable::TooFewCategories {
+                    column: key,
+                    min: 2,
+                    actual: steps,
+                });
+            }
+            let grouped = group_by_time(table, key, unit, value, aggregate)?;
+            return Ok((grouped, Some(unit)));
+        }
+    }
+    Err(Unrepresentable::TooManyCategories {
+        column: key,
+        limit: max_points as u64,
+        actual: steps,
+    })
+}
+
+/// Whether summing the numeric column `index` gives a meaningful total
+/// (ADR-0009). Prices, rates, averages, temperatures, ages and scores, told
+/// by the column name, and ratios (every value between 0 and 1, some of them
+/// fractional) are not; anything else is. A missing column is not either.
+pub fn is_additive(table: &Table, index: usize) -> bool {
+    let Some(profile) = table.schema.column(index) else {
+        return false;
+    };
+    if named_like_an_average(&profile.name) {
+        return false;
+    }
+    match table.columns.get(index) {
+        Some(Column::Float(values)) => !is_ratio(values),
+        Some(Column::Integer(_)) => true,
+        _ => false,
+    }
+}
+
+/// English words (matched whole, case-insensitively) that name quantities
+/// whose sum means nothing.
+const AVERAGE_WORDS: &[&str] = &[
+    "price",
+    "prices",
+    "rate",
+    "rates",
+    "ratio",
+    "ratios",
+    "percent",
+    "percentage",
+    "pct",
+    "avg",
+    "avgs",
+    "average",
+    "averages",
+    "mean",
+    "means",
+    "median",
+    "medians",
+    "score",
+    "scores",
+    "temperature",
+    "temperatures",
+    "temp",
+    "temps",
+    "age",
+    "ages",
+];
+
+/// Text (matched anywhere in the name) with the same meaning, for names
+/// without word boundaries such as Japanese ones.
+const AVERAGE_TEXT: &[&str] = &[
+    "%", "単価", "価格", "率", "割合", "平均", "気温", "温度", "年齢", "点数", "得点",
+];
+
+fn named_like_an_average(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if AVERAGE_TEXT
+        .iter()
+        .any(|text| bytes.windows(text.len()).any(|w| w == text.as_bytes()))
+    {
+        return true;
+    }
+    // ASCII words: split at anything that is not an ASCII letter or digit,
+    // where a lower-case letter is followed by an upper-case one ("unitPrice"),
+    // before the last capital of a run followed by a lower-case letter
+    // ("USDPrice"), and between letters and digits ("price2024"). Plain loops
+    // keep the WASM small.
+    let mut start = 0;
+    for end in 0..=bytes.len() {
+        let boundary = match (
+            end.checked_sub(1).and_then(|i| bytes.get(i)),
+            bytes.get(end),
+        ) {
+            (_, None) => true,
+            (_, Some(b)) if !b.is_ascii_alphanumeric() => true,
+            (Some(a), Some(b)) => {
+                let next_lower = bytes.get(end + 1).is_some_and(u8::is_ascii_lowercase);
+                (a.is_ascii_lowercase() && b.is_ascii_uppercase())
+                    || (a.is_ascii_uppercase() && b.is_ascii_uppercase() && next_lower)
+                    || (a.is_ascii_alphabetic() && b.is_ascii_digit())
+                    || (a.is_ascii_digit() && b.is_ascii_alphabetic())
+            }
+            (None, Some(_)) => false,
+        };
+        if !boundary {
+            continue;
+        }
+        if let Some(word) = bytes.get(start..end)
+            && AVERAGE_WORDS
+                .iter()
+                .any(|known| known.as_bytes().eq_ignore_ascii_case(word))
+        {
+            return true;
+        }
+        // A separator is not part of the next word; a case change is.
+        start = match bytes.get(end) {
+            Some(b) if !b.is_ascii_alphanumeric() => end + 1,
+            _ => end,
+        };
+    }
+    false
+}
+
+fn is_ratio(values: &[Option<f64>]) -> bool {
+    let mut fractional = false;
+    for value in values.iter().flatten() {
+        if !(0.0..=1.0).contains(value) {
+            return false;
+        }
+        fractional |= value.fract() != 0.0;
+    }
+    fractional
+}
+
+fn group_rows<'a>(
+    rows: usize,
+    // `dyn` keeps one copy of this function in the WASM for every key kind.
+    key: &dyn Fn(usize) -> Option<Key<'a>>,
+    values: Option<&Numbers<'_>>,
+    aggregate: Aggregate,
+) -> Grouped {
+    let mut groups: HashMap<Key<'a>, Accumulator> = HashMap::new();
+    let mut skipped = 0;
+    for row in 0..rows {
+        let Some(group) = key(row) else {
             skipped += 1;
             continue;
         };
         groups
             .entry(group)
             .or_default()
-            .add(values.as_ref().map_or(Some(1.0), |v| v.get(row)));
+            .add(values.map_or(Some(1.0), |v| v.get(row)));
     }
     let mut groups: Vec<_> = groups.into_iter().collect();
     groups.sort_by(|a, b| a.0.cmp(&b.0));
@@ -73,11 +311,11 @@ pub fn group_by(
         .into_iter()
         .map(|(group, acc)| (group.to_value(), acc.finish(aggregate)))
         .unzip();
-    Ok(Grouped {
+    Grouped {
         keys,
         values,
         skipped,
-    })
+    }
 }
 
 /// Groups rows by the `x` and `y` columns and aggregates `value` per cell.
@@ -203,6 +441,90 @@ fn column(table: &Table, index: usize) -> Result<&Column, Unrepresentable> {
         .columns
         .get(index)
         .ok_or(Unrepresentable::MissingColumn { column: index })
+}
+
+fn temporal(table: &Table, index: usize) -> Result<&Column, Unrepresentable> {
+    match column(table, index)? {
+        c @ (Column::Date(_) | Column::DateTime(_)) => Ok(c),
+        _ => Err(Unrepresentable::WrongMeasure { column: index }),
+    }
+}
+
+const MILLIS_PER_MINUTE: i64 = 60_000;
+const MILLIS_PER_HOUR: i64 = 3_600_000;
+const MILLIS_PER_DAY: i64 = 86_400_000;
+
+/// The step of `unit` that the time at `row` falls in, as the key of the
+/// step's start. `None` if the time is missing or outside the years 0 to 9999
+/// (the parser never produces those).
+fn step_at(column: &Column, row: usize, unit: TimeUnit) -> Option<Key<'static>> {
+    match column {
+        Column::Date(v) => start_day(v.get(row).copied().flatten()?, unit).map(Key::Date),
+        Column::DateTime(v) => {
+            let millis = v.get(row).copied().flatten()?;
+            match unit {
+                TimeUnit::Minute => {
+                    Some(Key::DateTime(millis - millis.rem_euclid(MILLIS_PER_MINUTE)))
+                }
+                TimeUnit::Hour => Some(Key::DateTime(millis - millis.rem_euclid(MILLIS_PER_HOUR))),
+                TimeUnit::Day | TimeUnit::Week | TimeUnit::Month | TimeUnit::Year => {
+                    let day = i32::try_from(millis.div_euclid(MILLIS_PER_DAY)).ok()?;
+                    start_day(day, unit).map(Key::Date)
+                }
+            }
+        }
+        _ => None,
+    }
+}
+
+/// First day of the step of `unit` (a day or longer) that contains `day`.
+fn start_day(day: i32, unit: TimeUnit) -> Option<i32> {
+    let (year, month, _) = civil_from_days(day);
+    if !(0..=9_999).contains(&year) {
+        return None;
+    }
+    let year = i32::try_from(year).ok()?;
+    match unit {
+        TimeUnit::Minute | TimeUnit::Hour | TimeUnit::Day => Some(day),
+        // 1970-01-01 was a Thursday, three days after a Monday.
+        TimeUnit::Week => day.checked_sub((i64::from(day) + 3).rem_euclid(7) as i32),
+        TimeUnit::Month => Some(days_from_civil(year, month, 1)),
+        TimeUnit::Year => Some(days_from_civil(year, 1, 1)),
+    }
+}
+
+/// Steps from `first` to `last` (keys from [`step_at`] with `unit`), both
+/// included.
+fn steps_between(first: Key<'_>, last: Key<'_>, unit: TimeUnit) -> u64 {
+    let between = match (first, last) {
+        (Key::DateTime(a), Key::DateTime(b)) => {
+            let step = if unit == TimeUnit::Minute {
+                MILLIS_PER_MINUTE
+            } else {
+                MILLIS_PER_HOUR
+            };
+            b.saturating_sub(a) / step
+        }
+        (Key::Date(a), Key::Date(b)) => {
+            let days = i64::from(b) - i64::from(a);
+            match unit {
+                TimeUnit::Week => days / 7,
+                TimeUnit::Month | TimeUnit::Year => {
+                    let (ya, ma, _) = civil_from_days(a);
+                    let (yb, mb, _) = civil_from_days(b);
+                    // Years are within 0 to 9999 here (see `start_day`).
+                    if unit == TimeUnit::Year {
+                        yb - ya
+                    } else {
+                        (yb - ya) * 12 + i64::from(mb) - i64::from(ma)
+                    }
+                }
+                TimeUnit::Minute | TimeUnit::Hour | TimeUnit::Day => days,
+            }
+        }
+        _ => 0,
+    };
+    u64::try_from(between).map_or(0, |n| n.saturating_add(1))
 }
 
 fn is_present(column: &Column, row: usize) -> bool {
