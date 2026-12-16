@@ -42,3 +42,19 @@ B を採用する。`scripts/build-wasm.sh`（`pnpm build:wasm`）が次を行�
 - wasm-bindgen の版を上げるときは、`Cargo.lock` の更新と、手元・CI の wasm-bindgen-cli の更新を同じ PR で行う
 - `--target web` の出力は、ブラウザでは `.wasm` を `import.meta.url` からの相対パスで取得し、Node（Vitest）では `initSync` にバイト列を渡して読み込める
 - wasm-opt（binaryen）によるサイズの最適化は、WASM が大きくなってきた段階で別途検討する。現時点の `.wasm` は 20 KB
+
+## 追記（#45）
+
+コアを WASM から呼ぶようにして `.wasm` が gzip 後 約 121 KB になったので、サイズの最適化を比べた（release ビルド、gzip -9）。
+
+| 方法 | gzip 後 |
+|---|---|
+| 現状（`opt-level = "s"`） | 121,220 B |
+| wasm-bindgen `--remove-name-section --remove-producers-section` | 105,477 B |
+| 上に加えて `opt-level = "z"` | 101,852 B（100 万行の読み込みが約 30% 遅くなる） |
+| 名前を消したものに wasm-opt `-Os`（binaryen 134） | 110,117 B |
+
+- release ビルドでは wasm-bindgen に `--remove-name-section --remove-producers-section` を付ける。名前セクション（関数名）が `.wasm` の約 4 割を占めていた。`--dev` では名前を残す
+- `opt-level = "s"` は変えない。`"z"` は小さくなる分より、遅くなる分が大きい
+- wasm-opt は使わない。gzip 後のサイズがかえって増え、ツールも増える
+- CI の `wasm` ジョブで、`scripts/check-wasm-size.sh` が gzip 後のサイズを上限と比べる。上限を上げるときは、理由を PR に書く

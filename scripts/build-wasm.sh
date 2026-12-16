@@ -10,9 +10,14 @@ target_dir="${CARGO_TARGET_DIR:-$root/target}"
 profile="release"
 # Not an array: an empty array trips `set -u` on macOS's bash 3.2.
 profile_flag="--release"
+# Function names make up about 40% of the release .wasm. Drop them, and the
+# producers section, from release builds; debug builds keep them for stack traces.
+# Not an array, for the same reason as profile_flag.
+bindgen_flags="--remove-name-section --remove-producers-section"
 if [[ "${1:-}" == "--dev" ]]; then
   profile="debug"
   profile_flag=""
+  bindgen_flags=""
 fi
 
 # wasm-bindgen-cli must match the wasm-bindgen crate version exactly.
@@ -50,10 +55,14 @@ if [[ ! -f "$wasm" ]]; then
 fi
 
 rm -rf "$out_dir"
+# shellcheck disable=SC2086 # bindgen_flags is intentionally unquoted, as above.
 "$bindgen" \
   --target web \
+  $bindgen_flags \
   --out-dir "$out_dir" \
   --out-name kaleidata_wasm \
   "$wasm"
+# Lets check-wasm-size.sh refuse to measure a debug build.
+echo "$profile" >"$out_dir/profile"
 
 echo "Generated bindings in apps/web/generated/wasm ($profile)."
