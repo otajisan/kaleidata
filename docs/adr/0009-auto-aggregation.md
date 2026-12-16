@@ -65,7 +65,7 @@ M1 では、集計方法をグラフの種類ごとに固定していた（棒�
 
 数値の列は、次のどれかに当たれば「足しても意味のない量」（以下、平均で見る量）とし、それ以外は「足してよい量」とする。
 
-1. 列名を英数字の語に区切ったとき（記号、小文字から大文字への変わり目、大文字の続きの最後の 1 文字の前（`USDPrice` は `USD` と `Price`）、英字と数字の境目で区切り、小文字にそろえる）、次の語を含む: `price`、`prices`、`rate`、`rates`、`ratio`、`percent`、`percentage`、`pct`、`avg`、`average`、`mean`、`median`、`score`、`temperature`、`temp`、`age`
+1. 列名を英数字の語に区切ったとき（記号、小文字から大文字への変わり目、大文字の続きの最後の 1 文字の前（`USDPrice` は `USD` と `Price`）、英字と数字の境目で区切り、小文字にそろえる）、次の語を含む: `price`、`rate`、`ratio`、`percent`、`percentage`、`pct`、`avg`、`average`、`mean`、`median`、`score`、`temperature`、`temp`、`age` と、`percentage`・`pct` 以外の複数形
 2. 列名が `%` か、次の語のどれかを含む: 単価、価格、率、割合、平均、気温、温度、年齢、点数、得点
 3. 値がすべて 0 以上 1 以下で、整数でない値を含む（比率の列）
 

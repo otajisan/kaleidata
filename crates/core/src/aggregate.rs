@@ -119,7 +119,8 @@ pub fn time_steps(table: &Table, key: usize, unit: TimeUnit) -> Result<u64, Unre
 /// As [`group_by_time`], [`Unrepresentable::TooManyCategories`] if even
 /// years give more than `max_points` steps, and
 /// [`Unrepresentable::TooFewCategories`] if that finest step gives a single
-/// point.
+/// point. Without grouping, a single distinct time is returned as is: the
+/// line rule's conditions already ask for two.
 pub fn group_over_time(
     table: &Table,
     key: usize,
@@ -197,17 +198,26 @@ const AVERAGE_WORDS: &[&str] = &[
     "rate",
     "rates",
     "ratio",
+    "ratios",
     "percent",
     "percentage",
     "pct",
     "avg",
+    "avgs",
     "average",
+    "averages",
     "mean",
+    "means",
     "median",
+    "medians",
     "score",
+    "scores",
     "temperature",
+    "temperatures",
     "temp",
+    "temps",
     "age",
+    "ages",
 ];
 
 /// Text (matched anywhere in the name) with the same meaning, for names
