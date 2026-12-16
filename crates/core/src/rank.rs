@@ -308,6 +308,7 @@ mod tests {
                     measure: MeasureType::Nominal,
                     aggregate: None,
                     time_unit: None,
+                    stack: false,
                 },
                 Encoding {
                     channel: second,
@@ -315,6 +316,7 @@ mod tests {
                     measure: MeasureType::Quantitative,
                     aggregate: None,
                     time_unit: None,
+                    stack: false,
                 },
             ],
             data: ChartData {

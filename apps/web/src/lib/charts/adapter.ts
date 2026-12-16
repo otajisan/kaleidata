@@ -18,6 +18,7 @@ import type {
 } from 'echarts/charts';
 import type {
 	GridComponentOption,
+	LegendComponentOption,
 	TooltipComponentOption,
 	VisualMapComponentOption
 } from 'echarts/components';
@@ -34,6 +35,7 @@ export type ChartOption = ComposeOption<
 	| PieSeriesOption
 	| HeatmapSeriesOption
 	| GridComponentOption
+	| LegendComponentOption
 	| TooltipComponentOption
 	| VisualMapComponentOption
 >;
@@ -127,8 +129,10 @@ export function describe(spec: ChartSpec): string {
 			return `${kind}: ${fieldName(spec, 'x')}（件数）`;
 		case 'boxplot':
 			return `${kind}: ${fieldName(spec, 'x')} × ${statisticName(spec)}`;
-		default:
-			return `${kind}: ${measureName(spec, 'x')} × ${measureName(spec, 'y')}`;
+		default: {
+			const title = `${kind}: ${measureName(spec, 'x')} × ${measureName(spec, 'y')}`;
+			return hasSeries(spec) ? `${title}、${fieldName(spec, 'color')}ごと` : title;
+		}
 	}
 }
 
@@ -141,7 +145,70 @@ const tooltip = (trigger: 'item' | 'axis'): TooltipComponentOption => ({
 const grid: GridComponentOption = { containLabel: true, left: 8, right: 16, top: 32, bottom: 8 };
 const base = { animation: false, grid };
 
+/** True if the `color` channel splits the chart into series (ADR-0013). */
+function hasSeries(spec: ChartSpec): boolean {
+	return spec.encodings.some((e) => e.channel === 'color');
+}
+
+/** Rows grouped by series, in the core's order of the series keys. */
+function seriesRows(spec: ChartSpec): { name: string; rows: number[] }[] {
+	const colors = column(spec, 'color');
+	const { names, index } = categories(colors);
+	const series = names.map((name) => ({ name, rows: [] as number[] }));
+	colors.forEach((color, row) => series[index.get(label(color)) ?? 0]?.rows.push(row));
+	return series;
+}
+
+// Series need a legend; it sits above the plot.
+const legend: LegendComponentOption = { type: 'plain', top: 0 };
+const seriesGrid: GridComponentOption = { ...grid, top: 56 };
+
+/** Bars per category and series: stacked when the core says they add up. */
+function seriesBar(spec: ChartSpec): ChartOption {
+	const xs = column(spec, 'x');
+	const ys = column(spec, 'y');
+	const x = categories(xs);
+	const stack = spec.encodings.find((e) => e.channel === 'y')?.stack === true;
+	return {
+		animation: false,
+		grid: seriesGrid,
+		legend,
+		tooltip: tooltip('axis'),
+		xAxis: { type: 'category', name: fieldName(spec, 'x'), data: x.names },
+		yAxis: { type: 'value', name: measureName(spec, 'y') },
+		series: seriesRows(spec).map(({ name, rows }) => {
+			const data: (number | null)[] = x.names.map(() => null);
+			for (const row of rows) {
+				const i = x.index.get(label(xs[row] ?? null));
+				if (i !== undefined) data[i] = numeric(ys[row] ?? null);
+			}
+			return { type: 'bar', name, data, ...(stack ? { stack: 'total' } : {}) };
+		})
+	};
+}
+
+/** One line per series over time. */
+function seriesLine(spec: ChartSpec): ChartOption {
+	const xs = column(spec, 'x');
+	const ys = column(spec, 'y');
+	return {
+		animation: false,
+		grid: seriesGrid,
+		legend,
+		tooltip: tooltip('axis'),
+		xAxis: { type: 'time', name: measureName(spec, 'x') },
+		yAxis: { type: 'value', name: measureName(spec, 'y'), scale: true },
+		series: seriesRows(spec).map(({ name, rows }) => ({
+			type: 'line',
+			name,
+			data: rows.map((row) => [label(xs[row] ?? null), numeric(ys[row] ?? null)]),
+			showSymbol: rows.length <= 100
+		}))
+	};
+}
+
 function bar(spec: ChartSpec): ChartOption {
+	if (hasSeries(spec)) return seriesBar(spec);
 	return {
 		...base,
 		tooltip: tooltip('axis'),
@@ -156,6 +223,7 @@ function bar(spec: ChartSpec): ChartOption {
 }
 
 function line(spec: ChartSpec): ChartOption {
+	if (hasSeries(spec)) return seriesLine(spec);
 	const ys = column(spec, 'y');
 	// Dates arrive as ISO 8601 text, which a time axis understands.
 	const data = column(spec, 'x').map((x, i) => [label(x), numeric(ys[i] ?? null)]);

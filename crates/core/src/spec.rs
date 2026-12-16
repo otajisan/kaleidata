@@ -124,6 +124,11 @@ pub struct Encoding {
     /// Time step the core grouped temporal values by, if any (for axis labels).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time_unit: Option<TimeUnit>,
+    /// True if the values of the series (split by the `color` channel) are
+    /// stacked on each other rather than drawn side by side (ADR-0013). Only
+    /// on the value encoding of a bar chart with series.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stack: bool,
 }
 
 /// Data to plot, already aggregated or sampled by the core. Stored by column.

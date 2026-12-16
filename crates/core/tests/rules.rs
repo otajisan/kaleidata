@@ -4,11 +4,12 @@ use std::fmt::Write as _;
 
 use kaleidata_core::limits::{
     MAX_BAR_CATEGORIES, MAX_BOXPLOT_CATEGORIES, MAX_CANDIDATES_PER_KIND, MAX_HISTOGRAM_BINS,
-    MAX_LINE_POINTS, MAX_PIE_SLICES, MAX_SCATTER_POINTS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
-    MIN_HISTOGRAM_VALUES,
+    MAX_LINE_POINTS, MAX_PIE_SLICES, MAX_SCATTER_POINTS, MAX_SERIES, MAX_SERIES_BAR_CATEGORIES,
+    MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MIN_HISTOGRAM_VALUES,
 };
 use kaleidata_core::rules::{
-    BarRule, BoxplotRule, HeatmapRule, HistogramRule, LineRule, PieRule, ScatterRule, TableRule,
+    BarRule, BoxplotRule, HeatmapRule, HistogramRule, LineRule, PieRule, ScatterRule,
+    SeriesBarRule, SeriesLineRule, TableRule,
 };
 use kaleidata_core::{
     Aggregate, Binding, Channel, ChartKind, ChartRule, ChartSpec, Column, DelimitedOptions,
@@ -97,7 +98,8 @@ fn sales_gallery_order() {
     // The table leads; kinds alternate (KIND_DECAY); a line of counts that are
     // all 1 per date is flat and sinks. Prices are not summed, so there are
     // no price pies (ADR-0009). Histograms score a little lower than the
-    // charts of two columns (ADR-0010).
+    // charts of two columns (ADR-0010). Series (a third column on `color`)
+    // follow the plain charts of the same columns (ADR-0013).
     assert_eq!(
         gallery(&evaluation),
         [
@@ -113,16 +115,28 @@ fn sales_gallery_order() {
             "Scatter units,price",
             "Pie region,units",
             "Bar region,count",
+            "Line date,region,units",
             "Boxplot product,units,units,units,units,units,units",
             "Pie region,count",
             "Bar product,units",
+            "Line date,region,price",
             "Boxplot product,price,price,price,price,price,price",
             "Pie product,units",
             "Bar product,price",
+            "Line date,product,units",
+            "Bar region,product,units",
+            "Line date,product,price",
+            "Bar region,product,price",
+            "Bar product,region,units",
+            "Bar product,region,price",
             "Heatmap region,product,count",
-            "Line date,count",
             "Pie product,count",
+            "Line date,count",
+            "Line date,region,count",
+            "Line date,product,count",
             "Bar product,count",
+            "Bar region,product,count",
+            "Bar product,region,count",
         ]
     );
 }
@@ -806,4 +820,156 @@ fn boxplot_conditions_at_their_bounds() {
             actual: 1
         })
     );
+}
+
+/// CSV with `categories` values of `c`, `series` values of `s` and a number
+/// `n` per row; every (c, s) pair once, with `n` = row index.
+fn series_table(categories: usize, series: usize) -> Table {
+    let mut csv = String::from("c,s,n\n");
+    for i in 0..categories * series {
+        writeln!(csv, "c{},s{},{}", i % categories, i / categories, i).expect("string");
+    }
+    table(&csv)
+}
+
+fn series_bar_of(table: &Table, y: Option<usize>) -> Result<ChartSpec, Unrepresentable> {
+    let mut pairs = vec![(Channel::X, 0), (Channel::Color, 1)];
+    pairs.extend(y.map(|y| (Channel::Y, y)));
+    SeriesBarRule.build(table, &binding(&pairs))
+}
+
+#[test]
+fn series_bars_are_stacked_sums_in_long_form() {
+    let spec = series_bar_of(&series_table(2, 3), Some(2)).expect("buildable");
+    spec.validate().expect("valid");
+    assert_eq!(spec.kind, ChartKind::Bar);
+    let channels: Vec<Channel> = spec.encodings.iter().map(|e| e.channel).collect();
+    assert_eq!(channels, [Channel::X, Channel::Color, Channel::Y]);
+    assert_eq!(spec.encodings[2].aggregate, Some(Aggregate::Sum));
+    assert!(spec.encodings[2].stack);
+    assert_eq!(spec.data.fields, ["c", "s", "n"]);
+    let text = |s: &str| Value::Text(s.into());
+    assert_eq!(
+        spec.data.columns[0],
+        [
+            text("c0"),
+            text("c0"),
+            text("c0"),
+            text("c1"),
+            text("c1"),
+            text("c1")
+        ]
+    );
+    assert_eq!(
+        spec.data.columns[1],
+        [
+            text("s0"),
+            text("s1"),
+            text("s2"),
+            text("s0"),
+            text("s1"),
+            text("s2")
+        ]
+    );
+    assert_eq!(
+        spec.data.columns[2],
+        [0.0, 2.0, 4.0, 1.0, 3.0, 5.0].map(Value::Number)
+    );
+    // Counts stack too.
+    let counts = series_bar_of(&series_table(2, 3), None).expect("buildable");
+    assert_eq!(counts.encodings[2].aggregate, Some(Aggregate::Count));
+    assert!(counts.encodings[2].stack);
+}
+
+#[test]
+fn series_bars_of_means_or_negatives_stand_side_by_side() {
+    let prices = table("c,s,price\na,x,1.5\na,y,2.5\nb,x,3.5\nb,y,4.5\n");
+    let spec = series_bar_of(&prices, Some(2)).expect("buildable");
+    assert_eq!(spec.encodings[2].aggregate, Some(Aggregate::Mean));
+    assert!(!spec.encodings[2].stack);
+    let negative = table("c,s,n\na,x,1\na,y,-2\nb,x,3\nb,y,4\n");
+    let spec = series_bar_of(&negative, Some(2)).expect("buildable");
+    assert_eq!(spec.encodings[2].aggregate, Some(Aggregate::Sum));
+    assert!(!spec.encodings[2].stack);
+}
+
+#[test]
+fn series_counts_are_bounded() {
+    let limit = MAX_SERIES as usize;
+    assert!(series_bar_of(&series_table(2, limit), Some(2)).is_ok());
+    assert_eq!(
+        series_bar_of(&series_table(2, limit + 1), Some(2)),
+        Err(Unrepresentable::TooManyCategories {
+            column: 1,
+            limit: MAX_SERIES,
+            actual: limit as u64 + 1
+        })
+    );
+    // A single series is a plain bar chart, not a chart with series.
+    assert_eq!(
+        series_bar_of(&series_table(3, 1), Some(2)),
+        Err(Unrepresentable::TooFewCategories {
+            column: 1,
+            min: 2,
+            actual: 1
+        })
+    );
+    let categories = MAX_SERIES_BAR_CATEGORIES as usize;
+    assert!(series_bar_of(&series_table(categories, 2), Some(2)).is_ok());
+    assert_eq!(
+        series_bar_of(&series_table(categories + 1, 2), Some(2)),
+        Err(Unrepresentable::TooManyCategories {
+            column: 0,
+            limit: MAX_SERIES_BAR_CATEGORIES,
+            actual: categories as u64 + 1
+        })
+    );
+}
+
+#[test]
+fn series_skip_rows_with_a_missing_series_or_value() {
+    let spec = series_bar_of(
+        &table("c,s,n\na,x,1\na,,5\nb,x,2\nb,y,\nb,y,3\na,y,4\n"),
+        Some(2),
+    )
+    .expect("buildable");
+    let text = |s: &str| Value::Text(s.into());
+    assert_eq!(
+        spec.data.columns[0],
+        [text("a"), text("a"), text("b"), text("b")]
+    );
+    assert_eq!(
+        spec.data.columns[1],
+        [text("x"), text("y"), text("x"), text("y")]
+    );
+    assert_eq!(
+        spec.data.columns[2],
+        [1.0, 4.0, 2.0, 3.0].map(Value::Number)
+    );
+}
+
+#[test]
+fn series_lines_share_the_time_step_of_a_single_line() {
+    // Three years of days in two series: more dates than MAX_LINE_POINTS,
+    // so weeks, as for one line.
+    let mut csv = String::from("date,s,n\n");
+    let mut day = (2020, 1, 1);
+    for i in 0..(MAX_LINE_POINTS + 1) {
+        writeln!(csv, "{:04}-{:02}-{:02},s{},1", day.0, day.1, day.2, i % 2).expect("string");
+        day = next_day(day);
+    }
+    let spec = SeriesLineRule
+        .build(
+            &table(&csv),
+            &binding(&[(Channel::X, 0), (Channel::Color, 1), (Channel::Y, 2)]),
+        )
+        .expect("buildable");
+    spec.validate().expect("valid");
+    assert_eq!(spec.kind, ChartKind::Line);
+    assert_eq!(spec.encodings[0].time_unit, Some(TimeUnit::Week));
+    assert!(!spec.encodings[2].stack);
+    // Each week has both series.
+    let first = &spec.data.columns[0][0];
+    assert_eq!(&spec.data.columns[0][1], first);
+    assert_ne!(spec.data.columns[1][0], spec.data.columns[1][1]);
 }

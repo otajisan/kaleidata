@@ -29,7 +29,8 @@ pub mod text;
 
 pub use aggregate::{
     Distributions, Grouped, Grouped2, cell_value, group_by, group_by_time, group_by2,
-    group_over_time, group_values, is_additive, sample_rows, time_steps,
+    group_by2_time, group_over_time, group_values, is_additive, line_time_unit, sample_rows,
+    time_steps,
 };
 pub use analyze::{Analysis, InputFormat, analyze};
 pub use boxplot::{BoxStats, box_stats, quantile};

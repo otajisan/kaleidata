@@ -225,18 +225,12 @@ pub fn time_steps(table: &Table, key: usize, unit: TimeUnit) -> Result<u64, Unre
     Ok(range.map_or(0, |(first, last)| steps_between(first, last, unit)))
 }
 
-/// Groups a line chart's rows over time (ADR-0009): by each distinct time if
-/// there are at most `max_points` of them, otherwise by the finest step that
-/// gives at most `max_points` steps (minutes up to years for date-times,
-/// weeks up to years for dates). Returns the step used, if any.
+/// Groups a line chart's rows over time (ADR-0009) by the step that
+/// [`line_time_unit`] picks. Returns the step used, if any.
 ///
 /// # Errors
 ///
-/// As [`group_by_time`], [`Unrepresentable::TooManyCategories`] if even
-/// years give more than `max_points` steps, and
-/// [`Unrepresentable::TooFewCategories`] if that finest step gives a single
-/// point. Without grouping, a single distinct time is returned as is: the
-/// line rule's conditions already ask for two.
+/// As [`group_by_time`] and [`line_time_unit`].
 pub fn group_over_time(
     table: &Table,
     key: usize,
@@ -244,6 +238,32 @@ pub fn group_over_time(
     aggregate: Aggregate,
     max_points: usize,
 ) -> Result<(Grouped, Option<TimeUnit>), Unrepresentable> {
+    let unit = line_time_unit(table, key, max_points)?;
+    let grouped = match unit {
+        Some(unit) => group_by_time(table, key, unit, value, aggregate)?,
+        None => group_by(table, key, value, aggregate)?,
+    };
+    Ok((grouped, unit))
+}
+
+/// The time step a line over the temporal `key` column is grouped by
+/// (ADR-0009): `None` (each distinct time) if there are at most `max_points`
+/// of them, otherwise the finest step that gives at most `max_points` steps
+/// (minutes up to years for date-times, weeks up to years for dates).
+///
+/// # Errors
+///
+/// [`Unrepresentable::MissingColumn`] and [`Unrepresentable::WrongMeasure`]
+/// as [`group_by_time`], [`Unrepresentable::TooManyCategories`] if even
+/// years give more than `max_points` steps, and
+/// [`Unrepresentable::TooFewCategories`] if that finest step gives a single
+/// point. Without grouping, a single distinct time is accepted: the line
+/// rules' conditions already ask for two.
+pub fn line_time_unit(
+    table: &Table,
+    key: usize,
+    max_points: usize,
+) -> Result<Option<TimeUnit>, Unrepresentable> {
     let units: &[TimeUnit] = match temporal(table, key)? {
         Column::Date(_) => &[TimeUnit::Week, TimeUnit::Month, TimeUnit::Year],
         _ => &[
@@ -255,14 +275,10 @@ pub fn group_over_time(
             TimeUnit::Year,
         ],
     };
+    // The schema's cardinality is the exact number of distinct times.
     let distinct = table.schema.column(key).map_or(u64::MAX, |c| c.cardinality);
     if distinct <= max_points as u64 {
-        // The cardinality is an exact count today; checking the result keeps
-        // this right if it ever becomes an estimate.
-        let grouped = group_by(table, key, value, aggregate)?;
-        if grouped.keys.len() <= max_points {
-            return Ok((grouped, None));
-        }
+        return Ok(None);
     }
     let mut steps = 0;
     for &unit in units {
@@ -277,8 +293,7 @@ pub fn group_over_time(
                     actual: steps,
                 });
             }
-            let grouped = group_by_time(table, key, unit, value, aggregate)?;
-            return Ok((grouped, Some(unit)));
+            return Ok(Some(unit));
         }
     }
     Err(Unrepresentable::TooManyCategories {
@@ -443,13 +458,38 @@ pub fn group_by2(
     value: Option<usize>,
     aggregate: Aggregate,
 ) -> Result<Grouped2, Unrepresentable> {
-    let x_keys = column(table, x)?;
+    group_by2_time(table, x, None, y, value, aggregate)
+}
+
+/// As [`group_by2`], but with the `x` column grouped by the time step `unit`
+/// when it is given (as [`group_by_time`]; lines with series, ADR-0013).
+///
+/// # Errors
+///
+/// As [`group_by2`], and [`Unrepresentable::WrongMeasure`] if `unit` is
+/// given and `x` is not a date or date-time column.
+pub fn group_by2_time(
+    table: &Table,
+    x: usize,
+    unit: Option<TimeUnit>,
+    y: usize,
+    value: Option<usize>,
+    aggregate: Aggregate,
+) -> Result<Grouped2, Unrepresentable> {
+    let x_keys = match unit {
+        Some(_) => temporal(table, x)?,
+        None => column(table, x)?,
+    };
     let y_keys = column(table, y)?;
     let values = numeric_values(table, value, aggregate)?;
+    let x_key = |row| match unit {
+        Some(unit) => step_at(x_keys, row, unit),
+        None => key_at(x_keys, row),
+    };
     let mut cells: HashMap<(Key<'_>, Key<'_>), Accumulator> = HashMap::new();
     let mut skipped = 0;
     for row in 0..x_keys.len() {
-        let (Some(a), Some(b)) = (key_at(x_keys, row), key_at(y_keys, row)) else {
+        let (Some(a), Some(b)) = (x_key(row), key_at(y_keys, row)) else {
             skipped += 1;
             continue;
         };

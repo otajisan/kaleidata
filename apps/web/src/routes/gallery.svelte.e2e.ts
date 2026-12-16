@@ -49,6 +49,15 @@ test('the gallery shows a card for every chart kind and draws visible ones', asy
 	const histogram = cards.and(page.locator('[data-kind="histogram"]')).first();
 	await histogram.scrollIntoViewIfNeeded();
 	await expect(histogram.locator('canvas')).toBeVisible();
+	// Bars and lines split into series by a third column, with a legend.
+	for (const kind of ['bar', 'line']) {
+		const series = cards
+			.and(page.locator(`[data-kind="${kind}"]`))
+			.filter({ has: page.getByRole('heading', { name: /、(region|product)ごと$/ }) })
+			.first();
+		await series.scrollIntoViewIfNeeded();
+		await expect(series.locator('canvas')).toBeVisible();
+	}
 	const boxplot = cards.and(page.locator('[data-kind="boxplot"]')).first();
 	await boxplot.scrollIntoViewIfNeeded();
 	await expect(boxplot.locator('canvas')).toBeVisible();

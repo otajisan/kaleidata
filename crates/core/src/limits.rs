@@ -28,6 +28,13 @@ pub const MAX_BOXPLOT_OUTLIERS: usize = 50;
 /// Fewest rows that make a box plot.
 pub const MIN_BOXPLOT_ROWS: u64 = 5;
 
+/// Most series (values of the `color` column) in a bar or line chart.
+pub const MAX_SERIES: u64 = 10;
+
+/// Most categories on the axis of a bar chart with series; each category has
+/// up to `MAX_SERIES` bars.
+pub const MAX_SERIES_BAR_CATEGORIES: u64 = 20;
+
 /// Most points on a line chart; longer series are aggregated per time step.
 pub const MAX_LINE_POINTS: usize = 2_000;
 
