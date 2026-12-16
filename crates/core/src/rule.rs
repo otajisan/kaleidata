@@ -84,8 +84,9 @@ pub enum Unrepresentable {
         /// Actual number.
         actual: u64,
     },
-    /// A pie slice would be negative, or every slice would be zero.
-    #[error("column {column} has negative or only zero totals")]
+    /// The column has a negative value where only sizes make sense (a pie
+    /// slice, a bubble), or every pie slice would be zero.
+    #[error("column {column} has negative values or only zero totals")]
     NotPositive {
         /// Column index of the values (or of the categories for counts).
         column: usize,
