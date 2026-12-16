@@ -250,6 +250,60 @@ group('histogram', () => {
 	});
 });
 
+const N = null;
+const boxplot = spec(
+	'boxplot',
+	[
+		{ channel: 'x', field: 0, measure: 'nominal' },
+		{ channel: 'y', field: 1, measure: 'quantitative', aggregate: 'lower_whisker' },
+		{ channel: 'y', field: 2, measure: 'quantitative', aggregate: 'q1' },
+		{ channel: 'y', field: 3, measure: 'quantitative', aggregate: 'median' },
+		{ channel: 'y', field: 4, measure: 'quantitative', aggregate: 'q3' },
+		{ channel: 'y', field: 5, measure: 'quantitative', aggregate: 'upper_whisker' },
+		{ channel: 'y', field: 6, measure: 'quantitative', aggregate: 'outlier' }
+	],
+	[HOSTILE, 'units', 'units', 'units', 'units', 'units', 'units'],
+	[
+		['a', 'a', 'a', HOSTILE],
+		[1, N, N, 5],
+		[2, N, N, 5.5],
+		[3, N, N, 6],
+		[4, N, N, 6.5],
+		[4, N, N, 7],
+		[N, 100, -9, N]
+	]
+);
+
+group('boxplot', () => {
+	it('maps statistic rows to boxes and outlier rows to points of their box', () => {
+		expect(toOption(boxplot)).toMatchObject({
+			xAxis: { type: 'category', name: HOSTILE, data: ['a', HOSTILE] },
+			yAxis: { type: 'value', name: 'units' },
+			series: [
+				{
+					type: 'boxplot',
+					data: [
+						[1, 2, 3, 4, 4],
+						[5, 5.5, 6, 6.5, 7]
+					]
+				},
+				{
+					type: 'scatter',
+					name: '外れ値',
+					data: [
+						[0, 100],
+						[0, -9]
+					]
+				}
+			]
+		});
+	});
+
+	it('titles a box plot with its category and value columns', () => {
+		expect(describe(boxplot)).toBe(`箱ひげ図: ${HOSTILE} × units`);
+	});
+});
+
 const ALL_KINDS: ChartSpec[] = [
 	bar,
 	spec(
@@ -289,7 +343,8 @@ const ALL_KINDS: ChartSpec[] = [
 		[HOSTILE, HOSTILE, HOSTILE],
 		[[HOSTILE], [HOSTILE], [1]]
 	),
-	histogram
+	histogram,
+	boxplot
 ];
 
 group('options never build markup', () => {

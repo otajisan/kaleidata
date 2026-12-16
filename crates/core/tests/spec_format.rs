@@ -116,6 +116,36 @@ fn histogram_kind_and_x2_channel_are_snake_case_strings() {
 }
 
 #[test]
+fn boxplot_kind_and_statistics_are_snake_case_strings() {
+    assert_eq!(
+        serde_json::to_value(ChartKind::Boxplot).unwrap(),
+        json!("boxplot")
+    );
+    let names: Vec<serde_json::Value> = [
+        Aggregate::LowerWhisker,
+        Aggregate::Q1,
+        Aggregate::Median,
+        Aggregate::Q3,
+        Aggregate::UpperWhisker,
+        Aggregate::Outlier,
+    ]
+    .iter()
+    .map(|a| serde_json::to_value(a).unwrap())
+    .collect();
+    assert_eq!(
+        names,
+        [
+            json!("lower_whisker"),
+            json!("q1"),
+            json!("median"),
+            json!("q3"),
+            json!("upper_whisker"),
+            json!("outlier")
+        ]
+    );
+}
+
+#[test]
 fn not_additive_reason_has_a_column_only() {
     assert_eq!(
         serde_json::to_value(Unrepresentable::NotAdditive { column: 2 }).unwrap(),
@@ -271,7 +301,16 @@ fn debug_output_never_contains_user_data() {
         values: 42_125,
     };
 
+    let stats = kaleidata_core::box_stats(&[42.125, 43.0], 10).expect("values");
+    let grouped = kaleidata_core::Distributions {
+        keys: vec![Value::Text(secret.into())],
+        values: vec![42.125],
+        ends: vec![1],
+    };
+
     let mut outputs = vec![
+        format!("{stats:?}"),
+        format!("{grouped:?}"),
         format!("{bins:?}"),
         format!("{profile:?}"),
         format!("{table:?}"),

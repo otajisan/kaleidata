@@ -16,11 +16,24 @@ export const CHART_KINDS = [
 	'scatter',
 	'pie',
 	'heatmap',
-	'histogram'
+	'histogram',
+	'boxplot'
 ] as const;
 export const CHANNELS = ['x', 'x2', 'y', 'color', 'size', 'theta'] as const;
 export const MEASURES = ['quantitative', 'temporal', 'ordinal', 'nominal'] as const;
-export const AGGREGATES = ['count', 'sum', 'mean', 'min', 'max'] as const;
+export const AGGREGATES = [
+	'count',
+	'sum',
+	'mean',
+	'min',
+	'max',
+	'q1',
+	'median',
+	'q3',
+	'lower_whisker',
+	'upper_whisker',
+	'outlier'
+] as const;
 export const TIME_UNITS = ['minute', 'hour', 'day', 'week', 'month', 'year'] as const;
 export const DATA_TYPES = ['integer', 'float', 'boolean', 'date', 'date_time', 'string'] as const;
 
@@ -126,8 +139,19 @@ const REQUIRED_CHANNELS: Record<ChartKind, readonly Channel[]> = {
 	pie: ['color', 'theta'],
 	heatmap: ['x', 'y', 'color'],
 	// Bins: start (x), end (x2) and count (y) per row (ADR-0010).
-	histogram: ['x', 'x2', 'y']
+	histogram: ['x', 'x2', 'y'],
+	boxplot: ['x', 'y']
 };
+
+/** Statistics a box plot carries on its `y` fields (ADR-0011). */
+export const BOXPLOT_STATISTICS = [
+	'lower_whisker',
+	'q1',
+	'median',
+	'q3',
+	'upper_whisker',
+	'outlier'
+] as const satisfies readonly Aggregate[];
 
 /**
  * Checks that a value received from the worker is a ChartSpec this UI can
@@ -152,5 +176,11 @@ export function isValidSpec(value: unknown): value is ChartSpec {
 		return false;
 	}
 	const channels = new Set(value.encodings.map((e) => e.channel));
+	if (value.kind === 'boxplot') {
+		const statistics = new Set(
+			value.encodings.filter((e) => e.channel === 'y').map((e) => e.aggregate)
+		);
+		if (!BOXPLOT_STATISTICS.every((s) => statistics.has(s))) return false;
+	}
 	return REQUIRED_CHANNELS[value.kind].every((c) => channels.has(c));
 }

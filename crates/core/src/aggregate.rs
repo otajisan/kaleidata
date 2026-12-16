@@ -63,6 +63,122 @@ pub fn group_by(
     ))
 }
 
+/// Values of a numeric column per group, each sorted ascending (for box
+/// plots).
+#[derive(Clone, PartialEq, Default)]
+pub struct Distributions {
+    /// One key per group, in the order of [`Grouped::keys`].
+    pub keys: Vec<Value>,
+    /// The finite values of every group, group after group, each group
+    /// sorted ascending.
+    pub values: Vec<f64>,
+    /// End of each group in `values` (exclusive); the group starts where the
+    /// previous one ends. Groups are never empty.
+    pub ends: Vec<usize>,
+}
+
+// Values are user data; show the shape only.
+impl Distributions {
+    /// The sorted values of group `index`, or `None` past the last group.
+    pub fn group(&self, index: usize) -> Option<&[f64]> {
+        let end = *self.ends.get(index)?;
+        let start = index
+            .checked_sub(1)
+            .map_or(0, |i| self.ends.get(i).copied().unwrap_or(0));
+        self.values.get(start..end)
+    }
+}
+
+impl std::fmt::Debug for Distributions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Distributions(<{} groups redacted>)", self.keys.len())
+    }
+}
+
+/// Groups the values of the numeric `value` column by the `key` column and
+/// sorts each group, leaving out rows whose key or value is missing. One sort of (key, value) pairs does both, so no hash
+/// map is needed.
+///
+/// # Errors
+///
+/// [`Unrepresentable::MissingColumn`] if a column does not exist and
+/// [`Unrepresentable::NotNumeric`] if `value` is not numeric.
+pub fn group_values(
+    table: &Table,
+    key: usize,
+    value: usize,
+) -> Result<Distributions, Unrepresentable> {
+    let keys = column(table, key)?;
+    let values = match column(table, value)? {
+        Column::Integer(v) => Numbers::Integer(v),
+        Column::Float(v) => Numbers::Float(v),
+        _ => return Err(Unrepresentable::NotNumeric { column: value }),
+    };
+    let mut pairs = Vec::new();
+    for row in 0..keys.len() {
+        if let (Some(k), Some(v)) = (key_at(keys, row), values.get(row))
+            && v.is_finite()
+        {
+            pairs.push((k, ordered_from_f64(v)));
+        }
+    }
+    heap_sort(&mut pairs);
+    let mut grouped = Distributions::default();
+    let mut current = None;
+    for (k, bits) in pairs {
+        if current != Some(k) {
+            if current.is_some() {
+                grouped.ends.push(grouped.values.len());
+            }
+            grouped.keys.push(k.to_value());
+            current = Some(k);
+        }
+        grouped.values.push(f64_from_ordered(bits));
+    }
+    if current.is_some() {
+        grouped.ends.push(grouped.values.len());
+    }
+    Ok(grouped)
+}
+
+/// Sorts in place with heapsort: O(n log n) without recursion or extra
+/// memory, and much less WASM than the standard sorts for one more element
+/// type (ADR-0011). Not stable, which equal pairs do not need.
+fn heap_sort<T: Ord>(v: &mut [T]) {
+    fn sift_down<T: Ord>(v: &mut [T], mut root: usize, end: usize) {
+        loop {
+            let mut child = 2 * root + 1;
+            if child >= end {
+                return;
+            }
+            if child + 1 < end && less(v, child, child + 1) {
+                child += 1;
+            }
+            if !less(v, root, child) {
+                return;
+            }
+            v.swap(root, child);
+            root = child;
+        }
+    }
+    // `cmp` rather than `<`: `Key` already has `cmp` in the WASM, not
+    // `partial_cmp`.
+    fn less<T: Ord>(v: &[T], a: usize, b: usize) -> bool {
+        match (v.get(a), v.get(b)) {
+            (Some(a), Some(b)) => a.cmp(b).is_lt(),
+            _ => false,
+        }
+    }
+    let len = v.len();
+    for root in (0..len / 2).rev() {
+        sift_down(v, root, len);
+    }
+    for end in (1..len).rev() {
+        v.swap(0, end);
+        sift_down(v, 0, end);
+    }
+}
+
 /// Groups rows by the time step `unit` of the temporal `key` column and
 /// aggregates the `value` column. Each key is the start of its step (ISO
 /// 8601): a date for days and longer steps, a date-time for minutes and
@@ -597,6 +713,8 @@ impl Accumulator {
             Aggregate::Mean => (self.count > 0).then(|| self.sum / self.count as f64),
             Aggregate::Min => self.min,
             Aggregate::Max => self.max,
+            // Box plot statistics need every value; see `group_values`.
+            _ => None,
         };
         result.map_or(Value::Null, Value::number)
     }

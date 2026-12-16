@@ -19,6 +19,15 @@ pub const MAX_HISTOGRAM_BINS: usize = 50;
 /// Fewest values (missing ones excluded) that make a histogram.
 pub const MIN_HISTOGRAM_VALUES: u64 = 5;
 
+/// Most boxes (categories) in a box plot.
+pub const MAX_BOXPLOT_CATEGORIES: u64 = 30;
+
+/// Most outliers drawn per box; more are thinned to evenly spaced ranks.
+pub const MAX_BOXPLOT_OUTLIERS: usize = 50;
+
+/// Fewest rows that make a box plot.
+pub const MIN_BOXPLOT_ROWS: u64 = 5;
+
 /// Most points on a line chart; longer series are aggregated per time step.
 pub const MAX_LINE_POINTS: usize = 2_000;
 

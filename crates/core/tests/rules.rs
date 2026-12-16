@@ -3,11 +3,12 @@
 use std::fmt::Write as _;
 
 use kaleidata_core::limits::{
-    MAX_BAR_CATEGORIES, MAX_CANDIDATES_PER_KIND, MAX_HISTOGRAM_BINS, MAX_LINE_POINTS,
-    MAX_PIE_SLICES, MAX_SCATTER_POINTS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MIN_HISTOGRAM_VALUES,
+    MAX_BAR_CATEGORIES, MAX_BOXPLOT_CATEGORIES, MAX_CANDIDATES_PER_KIND, MAX_HISTOGRAM_BINS,
+    MAX_LINE_POINTS, MAX_PIE_SLICES, MAX_SCATTER_POINTS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
+    MIN_HISTOGRAM_VALUES,
 };
 use kaleidata_core::rules::{
-    BarRule, HeatmapRule, HistogramRule, LineRule, PieRule, ScatterRule, TableRule,
+    BarRule, BoxplotRule, HeatmapRule, HistogramRule, LineRule, PieRule, ScatterRule, TableRule,
 };
 use kaleidata_core::{
     Aggregate, Binding, Channel, ChartKind, ChartRule, ChartSpec, Column, DelimitedOptions,
@@ -71,6 +72,7 @@ fn sales_gives_every_basic_kind() {
         ChartKind::Pie,
         ChartKind::Heatmap,
         ChartKind::Histogram,
+        ChartKind::Boxplot,
     ] {
         assert!(!specs_of(&evaluation, kind).is_empty(), "{kind:?}");
     }
@@ -103,14 +105,18 @@ fn sales_gallery_order() {
             "Bar region,units",
             "Line date,units",
             "Histogram units,units,count",
+            "Boxplot region,units,units,units,units,units,units",
             "Bar region,price",
             "Line date,price",
             "Histogram price,price,count",
+            "Boxplot region,price,price,price,price,price,price",
             "Scatter units,price",
             "Pie region,units",
             "Bar region,count",
+            "Boxplot product,units,units,units,units,units,units",
             "Pie region,count",
             "Bar product,units",
+            "Boxplot product,price,price,price,price,price,price",
             "Pie product,units",
             "Bar product,price",
             "Heatmap region,product,count",
@@ -678,4 +684,126 @@ proptest! {
             prop_assert!(starts[0] <= min && max <= end);
         }
     }
+}
+
+fn boxplot_of(table: &Table) -> Result<ChartSpec, Unrepresentable> {
+    BoxplotRule.build(table, &binding(&[(Channel::X, 0), (Channel::Y, 1)]))
+}
+
+#[test]
+fn boxplot_has_a_row_per_box_then_its_outliers() {
+    let spec = boxplot_of(&table(
+        "c,n\na,1\na,2\na,3\na,4\na,100\nb,5\nb,\nb,7\n,9\nc,\n",
+    ))
+    .expect("buildable");
+    spec.validate().expect("valid");
+    let aggregates: Vec<Option<Aggregate>> = spec.encodings.iter().map(|e| e.aggregate).collect();
+    assert_eq!(
+        aggregates,
+        [
+            None,
+            Some(Aggregate::LowerWhisker),
+            Some(Aggregate::Q1),
+            Some(Aggregate::Median),
+            Some(Aggregate::Q3),
+            Some(Aggregate::UpperWhisker),
+            Some(Aggregate::Outlier),
+        ]
+    );
+    assert_eq!(spec.data.fields, ["c", "n", "n", "n", "n", "n", "n"]);
+    let row = |i: usize| -> Vec<Value> { spec.data.columns.iter().map(|c| c[i].clone()).collect() };
+    let n = Value::Number;
+    // a: 1 2 3 4 100 → Q1 2, median 3, Q3 4, fences -1 and 7: 100 is an outlier.
+    assert_eq!(
+        row(0),
+        [
+            Value::Text("a".into()),
+            n(1.0),
+            n(2.0),
+            n(3.0),
+            n(4.0),
+            n(4.0),
+            Value::Null
+        ]
+    );
+    assert_eq!(
+        row(1),
+        [
+            Value::Text("a".into()),
+            Value::Null,
+            Value::Null,
+            Value::Null,
+            Value::Null,
+            Value::Null,
+            n(100.0)
+        ]
+    );
+    // b: missing values are skipped; c has none and a missing key is left out.
+    assert_eq!(
+        row(2),
+        [
+            Value::Text("b".into()),
+            n(5.0),
+            n(5.5),
+            n(6.0),
+            n(6.5),
+            n(7.0),
+            Value::Null
+        ]
+    );
+    assert_eq!(spec.data.columns[0].len(), 3);
+}
+
+#[test]
+fn boxplot_conditions_at_their_bounds() {
+    // Exactly the limit of categories, and one more.
+    let rows = |categories: usize| {
+        let mut csv = String::from("c,n\n");
+        for i in 0..categories * 2 {
+            writeln!(csv, "k{},{}", i % categories, i).expect("string");
+        }
+        table(&csv)
+    };
+    let limit = MAX_BOXPLOT_CATEGORIES as usize;
+    assert!(boxplot_of(&rows(limit)).is_ok());
+    assert_eq!(
+        boxplot_of(&rows(limit + 1)),
+        Err(Unrepresentable::TooManyCategories {
+            column: 0,
+            limit: MAX_BOXPLOT_CATEGORIES,
+            actual: limit as u64 + 1
+        })
+    );
+    // One category.
+    assert_eq!(
+        boxplot_of(&table("c,n\na,1\na,2\na,3\na,4\na,5\n")),
+        Err(Unrepresentable::TooFewCategories {
+            column: 0,
+            min: 2,
+            actual: 1
+        })
+    );
+    // Every value the same.
+    assert_eq!(
+        boxplot_of(&table("c,n\na,1\na,1\nb,1\nb,1\nb,1\n")),
+        Err(Unrepresentable::TooFewCategories {
+            column: 1,
+            min: 2,
+            actual: 1
+        })
+    );
+    // Too few rows.
+    assert_eq!(
+        boxplot_of(&table("c,n\na,1\na,2\nb,3\nb,4\n")),
+        Err(Unrepresentable::NotEnoughRows { min: 5, actual: 4 })
+    );
+    // Two categories, but only one with values.
+    assert_eq!(
+        boxplot_of(&table("c,n\na,1\na,2\na,3\nb,\nb,\na,4\n")),
+        Err(Unrepresentable::TooFewCategories {
+            column: 0,
+            min: 2,
+            actual: 1
+        })
+    );
 }

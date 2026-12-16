@@ -10,7 +10,9 @@ mod kinds;
 use serde::{Deserialize, Serialize};
 
 pub use conditions::{ChannelCondition, Conditions, MAX_MISSING_RATIO};
-pub use kinds::{BarRule, HeatmapRule, HistogramRule, LineRule, PieRule, ScatterRule, TableRule};
+pub use kinds::{
+    BarRule, BoxplotRule, HeatmapRule, HistogramRule, LineRule, PieRule, ScatterRule, TableRule,
+};
 
 use crate::rank::rank;
 use crate::rule::{Binding, ChartRule, Unrepresentable};
@@ -61,6 +63,7 @@ pub fn basic_rules(seed: u64) -> Vec<Box<dyn ChartRule>> {
         Box::new(PieRule),
         Box::new(HeatmapRule),
         Box::new(HistogramRule),
+        Box::new(BoxplotRule),
     ]
 }
 

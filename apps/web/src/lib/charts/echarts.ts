@@ -3,7 +3,14 @@
  * Import this module lazily: it is loaded only when the first chart is drawn.
  */
 
-import { BarChart, HeatmapChart, LineChart, PieChart, ScatterChart } from 'echarts/charts';
+import {
+	BarChart,
+	BoxplotChart,
+	HeatmapChart,
+	LineChart,
+	PieChart,
+	ScatterChart
+} from 'echarts/charts';
 import { GridComponent, TooltipComponent, VisualMapComponent } from 'echarts/components';
 import { init, use } from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
@@ -14,6 +21,7 @@ use([
 	ScatterChart,
 	PieChart,
 	HeatmapChart,
+	BoxplotChart,
 	GridComponent,
 	TooltipComponent,
 	VisualMapComponent,
