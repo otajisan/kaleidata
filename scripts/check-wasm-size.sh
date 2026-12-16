@@ -4,8 +4,8 @@
 set -euo pipefail
 
 # Gzipped bytes. The .wasm is fetched before the first file can be read, so
-# its size is start-up time (ADR-0001). Raise the budget only on purpose, and
-# say why in the PR.
+# its size is start-up time (ADR-0001, ADR-0008). Raise the budget only on
+# purpose, and say why in the PR.
 budget=115000
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
