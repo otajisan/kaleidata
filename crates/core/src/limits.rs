@@ -38,6 +38,10 @@ pub const MAX_SERIES_BAR_CATEGORIES: u64 = 20;
 /// Most points on a line chart; longer series are aggregated per time step.
 pub const MAX_LINE_POINTS: usize = 2_000;
 
+/// Most bubbles on a bubble chart (a scatter plot with sizes); larger data is
+/// sampled. Fewer than plain points: bubbles overlap.
+pub const MAX_BUBBLE_POINTS: usize = 1_000;
+
 /// Most points on a scatter plot; larger data is sampled.
 pub const MAX_SCATTER_POINTS: usize = 5_000;
 

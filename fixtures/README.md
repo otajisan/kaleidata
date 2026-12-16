@@ -12,6 +12,7 @@
 | `csv/ragged.csv` | 行ごとに列数が違う。空行を含む。ヘッダーに空・重複の列名がある |
 | `csv/japanese.csv` | 日本語の列名と値（UTF-8、BOM つき） |
 | `csv/header_only.csv` | ヘッダーだけでデータ行がない |
+| `csv/towns.csv` | 架空の町ごとの面積・人口・所得（数値 3 列。バブルチャートの確認用） |
 | `csv/hostile_names.csv` | HTML タグや ECharts のテンプレート記法（`{a\|b}`）を含む列名と値。HTML として解釈されないことの確認用 |
 | `encoding/utf8_bom.csv` | UTF-8（BOM つき） |
 | `encoding/shift_jis.csv` | Shift_JIS（CP932。半角カナ・機種依存文字・2 バイト目が `\` の文字を含む）、CRLF |

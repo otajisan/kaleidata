@@ -3,12 +3,12 @@
 use std::fmt::Write as _;
 
 use kaleidata_core::limits::{
-    MAX_BAR_CATEGORIES, MAX_BOXPLOT_CATEGORIES, MAX_CANDIDATES_PER_KIND, MAX_HISTOGRAM_BINS,
-    MAX_LINE_POINTS, MAX_PIE_SLICES, MAX_SCATTER_POINTS, MAX_SERIES, MAX_SERIES_BAR_CATEGORIES,
-    MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MIN_HISTOGRAM_VALUES,
+    MAX_BAR_CATEGORIES, MAX_BOXPLOT_CATEGORIES, MAX_BUBBLE_POINTS, MAX_CANDIDATES_PER_KIND,
+    MAX_HISTOGRAM_BINS, MAX_LINE_POINTS, MAX_PIE_SLICES, MAX_SCATTER_POINTS, MAX_SERIES,
+    MAX_SERIES_BAR_CATEGORIES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MIN_HISTOGRAM_VALUES,
 };
 use kaleidata_core::rules::{
-    BarRule, BoxplotRule, HeatmapRule, HistogramRule, LineRule, PieRule, ScatterRule,
+    BarRule, BoxplotRule, BubbleRule, HeatmapRule, HistogramRule, LineRule, PieRule, ScatterRule,
     SeriesBarRule, SeriesLineRule, TableRule,
 };
 use kaleidata_core::{
@@ -448,11 +448,12 @@ fn failing_columns_do_not_crowd_out_passing_ones() {
 }
 
 #[test]
-fn too_few_rows_give_one_reason_per_kind() {
+fn too_few_rows_give_one_reason_per_rule() {
     let evaluation = evaluate(&sales_first_rows(1), 0);
+    // Scatter plots and bubble charts (a scatter with sizes) each say so once.
     assert_eq!(
         reasons_of(&evaluation, ChartKind::Scatter),
-        [&Unrepresentable::NotEnoughRows { min: 3, actual: 1 }]
+        [&Unrepresentable::NotEnoughRows { min: 3, actual: 1 }; 2]
     );
 }
 
@@ -1006,4 +1007,104 @@ fn series_lines_share_the_time_step_of_a_single_line() {
     let first = &spec.data.columns[0][0];
     assert_eq!(&spec.data.columns[0][1], first);
     assert_ne!(spec.data.columns[1][0], spec.data.columns[1][1]);
+}
+
+fn towns() -> Table {
+    table(include_str!("../../../fixtures/csv/towns.csv"))
+}
+
+fn bubble_of(table: &Table, seed: u64) -> Result<ChartSpec, Unrepresentable> {
+    BubbleRule { seed }.build(
+        table,
+        &binding(&[(Channel::X, 0), (Channel::Y, 1), (Channel::Size, 2)]),
+    )
+}
+
+#[test]
+fn bubbles_are_scatter_points_with_a_size() {
+    let towns = towns();
+    let spec = BubbleRule { seed: 1 }
+        .build(
+            &towns,
+            &binding(&[(Channel::X, 1), (Channel::Y, 3), (Channel::Size, 2)]),
+        )
+        .expect("buildable");
+    spec.validate().expect("valid");
+    assert_eq!(spec.kind, ChartKind::Scatter);
+    let channels: Vec<Channel> = spec.encodings.iter().map(|e| e.channel).collect();
+    assert_eq!(channels, [Channel::X, Channel::Y, Channel::Size]);
+    assert_eq!(spec.data.fields, ["area", "income", "population"]);
+    assert_eq!(spec.data.columns[2].len(), 12);
+    assert_eq!(spec.data.columns[2][0], Value::Number(4200.0));
+    // Listed for each size column with the other two on x and y.
+    let evaluation = evaluate(&towns, 1);
+    let bubbles = specs_of(&evaluation, ChartKind::Scatter)
+        .into_iter()
+        .filter(|s| s.encodings.len() == 3)
+        .count();
+    assert_eq!(bubbles, 3);
+}
+
+#[test]
+fn bubble_sizes_cannot_be_negative_or_all_the_same() {
+    let negative = table("x,y,s\n1,2,3\n2,3,-1\n3,1,4\n4,5,0\n");
+    assert_eq!(
+        bubble_of(&negative, 0),
+        Err(Unrepresentable::NotPositive { column: 2 })
+    );
+    // Zero is a size (the smallest bubble).
+    let zero = table("x,y,s\n1,2,3\n2,3,0\n3,1,4\n4,5,0\n");
+    assert!(bubble_of(&zero, 0).is_ok());
+    let same = table("x,y,s\n1,2,7\n2,3,7\n3,1,7\n4,5,7\n");
+    assert_eq!(
+        bubble_of(&same, 0),
+        Err(Unrepresentable::TooFewCategories {
+            column: 2,
+            min: 2,
+            actual: 1
+        })
+    );
+}
+
+#[test]
+fn bubbles_skip_rows_with_any_missing_value() {
+    let gaps = table("x,y,s\n1,2,3\n2,,4\n3,1,\n4,5,6\n5,6,7\n,7,8\n");
+    let spec = bubble_of(&gaps, 0).expect("buildable");
+    assert_eq!(spec.data.columns[0], [1.0, 4.0, 5.0].map(Value::Number));
+    assert_eq!(spec.data.columns[2], [3.0, 6.0, 7.0].map(Value::Number));
+    // Fewer than three complete rows.
+    let sparse = table("x,y,s\n1,2,3\n2,,4\n3,1,\n4,5,6\n,6,7\n");
+    assert_eq!(
+        bubble_of(&sparse, 0),
+        Err(Unrepresentable::NotEnoughRows { min: 3, actual: 2 })
+    );
+}
+
+#[test]
+fn bubbles_are_sampled_the_same_way_for_the_same_seed() {
+    let mut csv = String::from("x,y,s\n");
+    for i in 0..(MAX_BUBBLE_POINTS * 3) {
+        writeln!(csv, "{i},{},{}", (i * 7) % 101, i % 13).expect("string");
+    }
+    let many = table(&csv);
+    let first = bubble_of(&many, 42).expect("buildable");
+    assert_eq!(first.data.columns[0].len(), MAX_BUBBLE_POINTS);
+    assert_eq!(bubble_of(&many, 42).expect("buildable"), first);
+    assert_ne!(bubble_of(&many, 43).expect("buildable"), first);
+}
+
+#[test]
+fn bubbles_score_below_the_same_scatter_plot() {
+    let towns = towns();
+    let xy = binding(&[(Channel::X, 1), (Channel::Y, 3)]);
+    let xys = binding(&[(Channel::X, 1), (Channel::Y, 3), (Channel::Size, 2)]);
+    let scatter = ScatterRule { seed: 0 }
+        .build(&towns, &xy)
+        .expect("buildable");
+    let bubble = BubbleRule { seed: 0 }
+        .build(&towns, &xys)
+        .expect("buildable");
+    let plain = kaleidata_core::score(&scatter, &xy, &towns.schema).expect("scored");
+    let sized = kaleidata_core::score(&bubble, &xys, &towns.schema).expect("scored");
+    assert!((sized - plain * kaleidata_core::rank::SIZE_FACTOR).abs() < 1e-12);
 }

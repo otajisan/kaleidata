@@ -36,3 +36,4 @@ kaleidata の設計判断を記録する場所です。ライブラリの選定�
 | [0011](0011-boxplot.md) | 箱ひげ図の統計量はコアで計算し、ChartSpec には箱の行と外れ値の行を並べて渡す | Accepted |
 | [0012](0012-wasm-size-budget.md) | WASM のサイズの上限を 130,000 B に上げる | Accepted |
 | [0013](0013-series.md) | 色で系列を分ける棒と折れ線は、既存の種類に color チャネルを足して表し、積み上げはコアが決める | Accepted |
+| [0014](0014-bubble.md) | バブルチャートは散布図に size チャネルを足して表し、大きさは面積で値を表す | Accepted |

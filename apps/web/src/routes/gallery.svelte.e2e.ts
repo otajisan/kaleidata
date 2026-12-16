@@ -119,3 +119,16 @@ test('names and values that look like HTML stay text, even when hovered', async 
 	expect(await violations()).toEqual([]);
 	expect(errors).toEqual([]);
 });
+
+test('three numeric columns give a bubble chart', async ({ page }) => {
+	const { errors, violations } = await load(page, 'csv/towns.csv');
+	const bubble = page
+		.getByTestId('chart-card')
+		.and(page.locator('[data-kind="scatter"]'))
+		.filter({ has: page.getByRole('heading', { name: /、大きさ: / }) })
+		.first();
+	await bubble.scrollIntoViewIfNeeded();
+	await expect(bubble.locator('canvas')).toBeVisible();
+	expect(await violations()).toEqual([]);
+	expect(errors).toEqual([]);
+});

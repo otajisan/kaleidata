@@ -1,6 +1,15 @@
 import { describe as group, expect, it } from 'vitest';
 import { SPEC_VERSION, type ChartSpec, type Encoding, type Value } from '../spec';
-import { binLabel, compareValues, describe, label, MISSING_LABEL, toOption } from './adapter';
+import {
+	binLabel,
+	BUBBLE_DIAMETERS,
+	bubbleDiameter,
+	compareValues,
+	describe,
+	label,
+	MISSING_LABEL,
+	toOption
+} from './adapter';
 
 const spec = (
 	kind: ChartSpec['kind'],
@@ -378,6 +387,55 @@ group('series', () => {
 	});
 });
 
+const bubble = spec(
+	'scatter',
+	[
+		{ channel: 'x', field: 0, measure: 'quantitative' },
+		{ channel: 'y', field: 1, measure: 'quantitative' },
+		{ channel: 'size', field: 2, measure: 'quantitative' }
+	],
+	['area', 'income', HOSTILE],
+	[
+		[1, 2, 3],
+		[4, 5, 6],
+		[0, 25, 100]
+	]
+);
+
+group('bubble', () => {
+	const [min, max] = BUBBLE_DIAMETERS;
+
+	it('sizes points so that the area above the smallest grows with the value', () => {
+		expect(toOption(bubble)).toMatchObject({
+			xAxis: { type: 'value', name: 'area' },
+			yAxis: { type: 'value', name: 'income' },
+			series: [
+				{
+					type: 'scatter',
+					name: HOSTILE,
+					data: [
+						{ value: [1, 4, 0], symbolSize: min },
+						{ value: [2, 5, 25], symbolSize: min + (max - min) * 0.5 },
+						{ value: [3, 6, 100], symbolSize: max }
+					]
+				}
+			]
+		});
+	});
+
+	it('gives zero, missing, negative or all-zero sizes the smallest bubble', () => {
+		expect(bubbleDiameter(0, 10)).toBe(min);
+		expect(bubbleDiameter(null, 10)).toBe(min);
+		expect(bubbleDiameter(-5, 10)).toBe(min);
+		expect(bubbleDiameter(0, 0)).toBe(min);
+		expect(bubbleDiameter(20, 10)).toBe(max);
+	});
+
+	it('names the size column in the title', () => {
+		expect(describe(bubble)).toBe(`散布図: area × income、大きさ: ${HOSTILE}`);
+	});
+});
+
 const ALL_KINDS: ChartSpec[] = [
 	bar,
 	spec(
@@ -420,7 +478,8 @@ const ALL_KINDS: ChartSpec[] = [
 	histogram,
 	boxplot,
 	seriesBar(true),
-	seriesLine
+	seriesLine,
+	bubble
 ];
 
 group('options never build markup', () => {

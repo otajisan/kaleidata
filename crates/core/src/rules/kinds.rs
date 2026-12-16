@@ -1,5 +1,5 @@
 //! The basic chart rules: table, bar, line, scatter, pie, heatmap,
-//! histogram, box plot, and bars and lines with series.
+//! histogram, box plot, bars and lines with series, and bubble charts.
 //!
 //! Each rule declares its conditions in a `Conditions` constant and builds
 //! its `ChartSpec` from aggregated or sampled data.
@@ -14,15 +14,15 @@ use crate::aggregate::{
 use crate::boxplot::box_stats;
 use crate::histogram::histogram;
 use crate::limits::{
-    MAX_BAR_CATEGORIES, MAX_BOXPLOT_CATEGORIES, MAX_BOXPLOT_OUTLIERS, MAX_HEATMAP_CATEGORIES,
-    MAX_HISTOGRAM_BINS, MAX_LINE_POINTS, MAX_PIE_SLICES, MAX_SCATTER_POINTS, MAX_SERIES,
-    MAX_SERIES_BAR_CATEGORIES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MIN_BOXPLOT_ROWS,
-    MIN_HISTOGRAM_VALUES,
+    MAX_BAR_CATEGORIES, MAX_BOXPLOT_CATEGORIES, MAX_BOXPLOT_OUTLIERS, MAX_BUBBLE_POINTS,
+    MAX_HEATMAP_CATEGORIES, MAX_HISTOGRAM_BINS, MAX_LINE_POINTS, MAX_PIE_SLICES,
+    MAX_SCATTER_POINTS, MAX_SERIES, MAX_SERIES_BAR_CATEGORIES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
+    MIN_BOXPLOT_ROWS, MIN_HISTOGRAM_VALUES,
 };
 use crate::rule::{Binding, ChartRule, Unrepresentable};
 use crate::schema::{MeasureType, Schema};
 use crate::spec::{Aggregate, Channel, ChartData, ChartKind, ChartSpec, Encoding, SPEC_VERSION};
-use crate::table::{Table, Value};
+use crate::table::{Column, Table, Value};
 
 /// Field name used for row counts. A label only; it may equal a column name.
 const COUNT_FIELD: &str = "count";
@@ -735,5 +735,79 @@ impl ChartRule for SeriesLineRule {
             y,
             time_unit,
         )
+    }
+}
+
+/// Points for two quantitative columns sized by a third (ADR-0014), sampled
+/// when there are many rows. A scatter plot with a `size` channel.
+pub struct BubbleRule {
+    /// Seed for sampling; the same seed gives the same bubbles.
+    pub seed: u64,
+}
+
+impl BubbleRule {
+    const CONDITIONS: Conditions = Conditions {
+        channels: &[
+            channel(Channel::X, QUANTITATIVE, 2, u64::MAX, false),
+            channel(Channel::Y, QUANTITATIVE, 2, u64::MAX, false),
+            channel(Channel::Size, QUANTITATIVE, 2, u64::MAX, false),
+        ],
+        min_rows: 3,
+        symmetric: true,
+    };
+}
+
+impl ChartRule for BubbleRule {
+    fn kind(&self) -> ChartKind {
+        ChartKind::Scatter
+    }
+
+    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+        Self::CONDITIONS.candidates(schema)
+    }
+
+    fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
+        Self::CONDITIONS.check(&table.schema, binding)?;
+        let x = bound(binding, Channel::X)?;
+        let y = bound(binding, Channel::Y)?;
+        let size = bound(binding, Channel::Size)?;
+        let sizes = table
+            .columns
+            .get(size)
+            .ok_or(Unrepresentable::MissingColumn { column: size })?;
+        // An area cannot be negative; checked on every row, not the sample,
+        // so that the answer does not depend on the seed.
+        let negative = match sizes {
+            Column::Integer(v) => v.iter().flatten().any(|&n| n < 0),
+            Column::Float(v) => v.iter().flatten().any(|&n| n < 0.0),
+            _ => return Err(Unrepresentable::NotNumeric { column: size }),
+        };
+        if negative {
+            return Err(Unrepresentable::NotPositive { column: size });
+        }
+        let rows = sample_rows(table, &[x, y, size], MAX_BUBBLE_POINTS, self.seed)?;
+        if rows.len() < 3 {
+            return Err(Unrepresentable::NotEnoughRows {
+                min: 3,
+                actual: rows.len() as u64,
+            });
+        }
+        let column = |index: usize| -> Result<Vec<Value>, Unrepresentable> {
+            let column = table
+                .columns
+                .get(index)
+                .ok_or(Unrepresentable::MissingColumn { column: index })?;
+            Ok(rows.iter().map(|&row| cell_value(column, row)).collect())
+        };
+        Ok(spec(
+            ChartKind::Scatter,
+            vec![
+                encoding(Channel::X, 0, MeasureType::Quantitative),
+                encoding(Channel::Y, 1, MeasureType::Quantitative),
+                encoding(Channel::Size, 2, MeasureType::Quantitative),
+            ],
+            vec![name(table, x)?, name(table, y)?, name(table, size)?],
+            vec![column(x)?, column(y)?, column(size)?],
+        ))
     }
 }
