@@ -13,6 +13,12 @@ pub const MAX_PIE_SLICES: u64 = 12;
 /// Most categories on each axis of a heatmap.
 pub const MAX_HEATMAP_CATEGORIES: u64 = 50;
 
+/// Most bins in a histogram.
+pub const MAX_HISTOGRAM_BINS: usize = 50;
+
+/// Fewest values (missing ones excluded) that make a histogram.
+pub const MIN_HISTOGRAM_VALUES: u64 = 5;
+
 /// Most points on a line chart; longer series are aggregated per time step.
 pub const MAX_LINE_POINTS: usize = 2_000;
 

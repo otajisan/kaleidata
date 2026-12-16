@@ -1,4 +1,5 @@
-//! The six basic chart rules: table, bar, line, scatter, pie and heatmap.
+//! The basic chart rules: table, bar, line, scatter, pie, heatmap and
+//! histogram.
 //!
 //! Each rule declares its conditions in a `Conditions` constant and builds
 //! its `ChartSpec` from aggregated or sampled data.
@@ -9,9 +10,10 @@ use super::conditions::{
 use crate::aggregate::{
     cell_value, group_by, group_by2, group_over_time, is_additive, sample_rows,
 };
+use crate::histogram::histogram;
 use crate::limits::{
-    MAX_BAR_CATEGORIES, MAX_HEATMAP_CATEGORIES, MAX_LINE_POINTS, MAX_PIE_SLICES,
-    MAX_SCATTER_POINTS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
+    MAX_BAR_CATEGORIES, MAX_HEATMAP_CATEGORIES, MAX_HISTOGRAM_BINS, MAX_LINE_POINTS,
+    MAX_PIE_SLICES, MAX_SCATTER_POINTS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MIN_HISTOGRAM_VALUES,
 };
 use crate::rule::{Binding, ChartRule, Unrepresentable};
 use crate::schema::{MeasureType, Schema};
@@ -428,6 +430,62 @@ impl ChartRule for HeatmapRule {
             ],
             vec![name(table, x)?, name(table, y)?, COUNT_FIELD.to_owned()],
             vec![grouped.x, grouped.y, grouped.values],
+        ))
+    }
+}
+
+/// Row counts per equal-width bin of one quantitative column (ADR-0010).
+pub struct HistogramRule;
+
+impl HistogramRule {
+    const CONDITIONS: Conditions = Conditions {
+        channels: &[channel(Channel::X, QUANTITATIVE, 2, u64::MAX, false)],
+        min_rows: MIN_HISTOGRAM_VALUES,
+        symmetric: false,
+    };
+}
+
+impl ChartRule for HistogramRule {
+    fn kind(&self) -> ChartKind {
+        ChartKind::Histogram
+    }
+
+    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+        Self::CONDITIONS.candidates(schema)
+    }
+
+    fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
+        Self::CONDITIONS.check(&table.schema, binding)?;
+        let x = bound(binding, Channel::X)?;
+        let bins = histogram(table, x, MAX_HISTOGRAM_BINS)?;
+        if bins.values < MIN_HISTOGRAM_VALUES {
+            return Err(Unrepresentable::NotEnoughRows {
+                min: MIN_HISTOGRAM_VALUES,
+                actual: bins.values,
+            });
+        }
+        let starts = bins.edges.iter().take(bins.counts.len());
+        let ends = bins.edges.iter().skip(1);
+        let name = name(table, x)?;
+        Ok(spec(
+            ChartKind::Histogram,
+            vec![
+                encoding(Channel::X, 0, MeasureType::Quantitative),
+                encoding(Channel::X2, 1, MeasureType::Quantitative),
+                Encoding {
+                    aggregate: Some(Aggregate::Count),
+                    ..encoding(Channel::Y, 2, MeasureType::Quantitative)
+                },
+            ],
+            vec![name.clone(), name, COUNT_FIELD.to_owned()],
+            vec![
+                starts.map(|&e| Value::number(e)).collect(),
+                ends.map(|&e| Value::number(e)).collect(),
+                bins.counts
+                    .iter()
+                    .map(|&c| Value::number(c as f64))
+                    .collect(),
+            ],
         ))
     }
 }

@@ -1,12 +1,14 @@
-//! The six basic chart rules and the evaluation of every candidate.
+//! The basic chart rules and the evaluation of every candidate.
 
 use std::fmt::Write as _;
 
 use kaleidata_core::limits::{
-    MAX_BAR_CATEGORIES, MAX_CANDIDATES_PER_KIND, MAX_LINE_POINTS, MAX_PIE_SLICES,
-    MAX_SCATTER_POINTS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
+    MAX_BAR_CATEGORIES, MAX_CANDIDATES_PER_KIND, MAX_HISTOGRAM_BINS, MAX_LINE_POINTS,
+    MAX_PIE_SLICES, MAX_SCATTER_POINTS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MIN_HISTOGRAM_VALUES,
 };
-use kaleidata_core::rules::{BarRule, HeatmapRule, LineRule, PieRule, ScatterRule, TableRule};
+use kaleidata_core::rules::{
+    BarRule, HeatmapRule, HistogramRule, LineRule, PieRule, ScatterRule, TableRule,
+};
 use kaleidata_core::{
     Aggregate, Binding, Channel, ChartKind, ChartRule, ChartSpec, DelimitedOptions, Evaluation,
     Table, TimeUnit, Unrepresentable, Value, evaluate, infer, read_delimited,
@@ -68,6 +70,7 @@ fn sales_gives_every_basic_kind() {
         ChartKind::Scatter,
         ChartKind::Pie,
         ChartKind::Heatmap,
+        ChartKind::Histogram,
     ] {
         assert!(!specs_of(&evaluation, kind).is_empty(), "{kind:?}");
     }
@@ -91,15 +94,18 @@ fn sales_gallery_order() {
     // Pinned on purpose: change it only together with ADR-0007's factors.
     // The table leads; kinds alternate (KIND_DECAY); a line of counts that are
     // all 1 per date is flat and sinks. Prices are not summed, so there are
-    // no price pies (ADR-0009).
+    // no price pies (ADR-0009). Histograms score a little lower than the
+    // charts of two columns (ADR-0010).
     assert_eq!(
         gallery(&evaluation),
         [
             "Table region,product,units,price,date",
             "Bar region,units",
             "Line date,units",
+            "Histogram units,units,count",
             "Bar region,price",
             "Line date,price",
+            "Histogram price,price,count",
             "Scatter units,price",
             "Pie region,units",
             "Bar region,count",
@@ -469,6 +475,164 @@ proptest! {
         let evaluation = evaluate(&table(&csv), seed);
         for spec in &evaluation.specs {
             prop_assert!(spec.validate().is_ok());
+        }
+    }
+}
+
+/// CSV with one column `n` holding the given cells (empty for missing).
+fn numbers(cells: &[&str]) -> Table {
+    let mut csv = String::from("n\n");
+    for cell in cells {
+        writeln!(csv, "{cell}").expect("string");
+    }
+    table(&csv)
+}
+
+fn histogram_of(table: &Table) -> Result<ChartSpec, Unrepresentable> {
+    HistogramRule.build(table, &binding(&[(Channel::X, 0)]))
+}
+
+fn numbers_of(values: &[Value]) -> Vec<f64> {
+    values
+        .iter()
+        .map(|v| match v {
+            Value::Number(n) => *n,
+            _ => f64::NAN,
+        })
+        .collect()
+}
+
+/// Bin starts, the last bin end and the counts of a histogram spec.
+fn bins_of(spec: &ChartSpec) -> (Vec<f64>, f64, Vec<f64>) {
+    let starts = numbers_of(&spec.data.columns[0]);
+    let ends = numbers_of(&spec.data.columns[1]);
+    (
+        starts,
+        ends[ends.len() - 1],
+        numbers_of(&spec.data.columns[2]),
+    )
+}
+
+#[test]
+fn histogram_counts_values_per_nice_bin() {
+    let spec = histogram_of(&numbers(&["0.1", "0.25", "0.3", "0.55", "0.9", "1.0", ""]))
+        .expect("buildable");
+    spec.validate().expect("valid");
+    assert_eq!(spec.data.fields, ["n", "n", "count"]);
+    let channels: Vec<Channel> = spec.encodings.iter().map(|e| e.channel).collect();
+    assert_eq!(channels, [Channel::X, Channel::X2, Channel::Y]);
+    assert_eq!(spec.encodings[2].aggregate, Some(Aggregate::Count));
+    // 6 values: Sturges gives 4 bins over 0.9, a width of 0.225, rounded to
+    // 0.2; edges stay exact decimals and 1.0 closes the last bin.
+    let (starts, end, counts) = bins_of(&spec);
+    assert_eq!(starts, [0.0, 0.2, 0.4, 0.6, 0.8]);
+    assert_eq!(end, 1.0);
+    assert_eq!(counts, [1.0, 2.0, 1.0, 0.0, 2.0]);
+}
+
+#[test]
+fn histogram_of_integers_has_a_bin_per_value_at_most() {
+    let spec = histogram_of(&numbers(&["1", "2", "2", "3", "6", "6", "6"])).expect("buildable");
+    let (starts, end, counts) = bins_of(&spec);
+    assert_eq!(starts, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+    assert_eq!(end, 7.0);
+    assert_eq!(counts, [1.0, 2.0, 1.0, 0.0, 0.0, 3.0]);
+}
+
+#[test]
+fn histogram_needs_enough_distinct_values() {
+    // One row.
+    assert_eq!(
+        HistogramRule.candidates(&numbers(&["1"]).schema),
+        [Binding::default()]
+    );
+    assert_eq!(
+        histogram_of(&numbers(&["1"])),
+        Err(Unrepresentable::NotEnoughRows {
+            min: MIN_HISTOGRAM_VALUES,
+            actual: 1
+        })
+    );
+    // Every value the same.
+    assert_eq!(
+        histogram_of(&numbers(&["4", "4", "4", "4", "4", "4"])),
+        Err(Unrepresentable::TooFewCategories {
+            column: 0,
+            min: 2,
+            actual: 1
+        })
+    );
+    // Too few values once the missing ones are skipped.
+    assert_eq!(
+        histogram_of(&numbers(&["1", "2", "3", "", "", "4"])),
+        Err(Unrepresentable::NotEnoughRows {
+            min: MIN_HISTOGRAM_VALUES,
+            actual: 4
+        })
+    );
+    // Only missing values: the column is not numeric, so no candidate.
+    let missing = table("n,c\n,a\n,b\n,c\n,d\n,e\n");
+    assert!(
+        HistogramRule
+            .candidates(&missing.schema)
+            .iter()
+            .all(|b| b.channels.is_empty())
+    );
+    assert_eq!(
+        HistogramRule.build(&missing, &binding(&[(Channel::X, 0)])),
+        Err(Unrepresentable::WrongMeasure { column: 0 })
+    );
+}
+
+#[test]
+fn histogram_keeps_outliers_within_the_bin_limit() {
+    let mut cells: Vec<String> = (0..1_000).map(|i| (i % 10).to_string()).collect();
+    cells.push("1000000".to_owned());
+    let refs: Vec<&str> = cells.iter().map(String::as_str).collect();
+    let spec = histogram_of(&numbers(&refs)).expect("buildable");
+    let (starts, end, counts) = bins_of(&spec);
+    assert!(starts.len() <= MAX_HISTOGRAM_BINS);
+    assert!(end > 1_000_000.0);
+    assert_eq!(counts.iter().sum::<f64>(), 1_001.0);
+    assert_eq!(counts[0], 1_000.0);
+    assert_eq!(counts[counts.len() - 1], 1.0);
+}
+
+#[test]
+fn histogram_of_a_huge_range_stays_finite_or_is_rejected() {
+    let spec = histogram_of(&numbers(&["-1e300", "0", "1", "2", "1e300"])).expect("buildable");
+    spec.validate().expect("valid");
+    assert_eq!(numbers_of(&spec.data.columns[2]).iter().sum::<f64>(), 5.0);
+
+    let extreme = numbers(&[
+        "-1.7976931348623157e308",
+        "0",
+        "1",
+        "2",
+        "1.7976931348623157e308",
+    ]);
+    assert_eq!(histogram_of(&extreme), Err(Unrepresentable::InvalidSpec));
+
+    // Values closer together than a float can split are rejected, not merged.
+    let close = numbers(&["1e16", "1e16", "10000000000000002", "1e16", "1e16"]);
+    if let Ok(spec) = histogram_of(&close) {
+        spec.validate().expect("valid");
+    }
+}
+
+proptest! {
+    #[test]
+    fn histogram_counts_every_value_once(values in prop::collection::vec(-1e6f64..1e6, 5..200)) {
+        let cells: Vec<String> = values.iter().map(|v| v.to_string()).collect();
+        let refs: Vec<&str> = cells.iter().map(String::as_str).collect();
+        if let Ok(spec) = histogram_of(&numbers(&refs)) {
+            spec.validate().expect("valid");
+            let (starts, end, counts) = bins_of(&spec);
+            prop_assert!(starts.len() <= MAX_HISTOGRAM_BINS);
+            prop_assert_eq!(counts.iter().sum::<f64>(), values.len() as f64);
+            let min = values.iter().copied().fold(f64::INFINITY, f64::min);
+            let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            prop_assert!(starts[0] <= min && max <= end);
         }
     }
 }

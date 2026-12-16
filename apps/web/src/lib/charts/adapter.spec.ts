@@ -1,6 +1,6 @@
 import { describe as group, expect, it } from 'vitest';
 import { SPEC_VERSION, type ChartSpec, type Encoding, type Value } from '../spec';
-import { compareValues, describe, label, MISSING_LABEL, toOption } from './adapter';
+import { binLabel, compareValues, describe, label, MISSING_LABEL, toOption } from './adapter';
 
 const spec = (
 	kind: ChartSpec['kind'],
@@ -217,6 +217,39 @@ group('toOption', () => {
 	});
 });
 
+const histogram = spec(
+	'histogram',
+	[
+		{ channel: 'x', field: 0, measure: 'quantitative' },
+		{ channel: 'x2', field: 1, measure: 'quantitative' },
+		{ channel: 'y', field: 2, measure: 'quantitative', aggregate: 'count' }
+	],
+	[HOSTILE, HOSTILE, 'count'],
+	[
+		[0, 0.2, 0.4],
+		[0.2, 0.4, 0.6],
+		[3, 0, 5]
+	]
+);
+
+group('histogram', () => {
+	it('maps bins to touching bars labelled with their ranges', () => {
+		expect(toOption(histogram)).toMatchObject({
+			xAxis: { type: 'category', name: HOSTILE, data: ['0–0.2', '0.2–0.4', '0.4–0.6'] },
+			yAxis: { type: 'value', name: '件数' },
+			series: [{ type: 'bar', data: [3, 0, 5], barCategoryGap: '0%' }]
+		});
+	});
+
+	it('titles a histogram with its column', () => {
+		expect(describe(histogram)).toBe(`ヒストグラム: ${HOSTILE}（件数）`);
+	});
+
+	it('labels a bin with a missing edge as missing', () => {
+		expect(binLabel(1, null)).toBe(`1–${MISSING_LABEL}`);
+	});
+});
+
 const ALL_KINDS: ChartSpec[] = [
 	bar,
 	spec(
@@ -255,7 +288,8 @@ const ALL_KINDS: ChartSpec[] = [
 		],
 		[HOSTILE, HOSTILE, HOSTILE],
 		[[HOSTILE], [HOSTILE], [1]]
-	)
+	),
+	histogram
 ];
 
 group('options never build markup', () => {

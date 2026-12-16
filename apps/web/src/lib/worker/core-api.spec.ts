@@ -62,7 +62,7 @@ describe('createCoreApi', () => {
 			'date'
 		]);
 		const kinds = new Set(result.analysis.specs.map((s) => s.kind));
-		expect([...kinds]).toEqual(['table', 'bar', 'line', 'scatter', 'pie', 'heatmap']);
+		expect([...kinds]).toEqual(['table', 'bar', 'line', 'histogram', 'scatter', 'pie', 'heatmap']);
 		expect(result.analysis.specs.every(isValidSpec)).toBe(true);
 	});
 
