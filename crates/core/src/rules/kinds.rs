@@ -590,8 +590,6 @@ impl ChartRule for BoxplotRule {
     }
 }
 
-/// The series of a chart (ADR-0013): the `x` keys, the `color` keys and the
-/// aggregated values per (x, color) cell, as long-form fields.
 /// Checks that the grouped `keys` of `column` hold at least two distinct
 /// values. Stops at the first key that differs from the first one.
 fn two_distinct(column: usize, keys: &[Value]) -> Result<(), Unrepresentable> {
@@ -607,6 +605,8 @@ fn two_distinct(column: usize, keys: &[Value]) -> Result<(), Unrepresentable> {
     })
 }
 
+/// The series of a chart (ADR-0013): the `x` keys, the `color` keys and the
+/// aggregated values per (x, color) cell, as long-form fields.
 fn series_spec(
     table: &Table,
     kind: ChartKind,
