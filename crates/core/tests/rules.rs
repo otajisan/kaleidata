@@ -630,12 +630,21 @@ fn histogram_rejects_what_floats_cannot_tell_apart() {
     let mut large = numbers(&["1", "2", "3", "4", "5"]);
     large.columns[0] = Column::Integer(vec![
         Some(9_007_199_254_740_993),
-        Some(9_007_199_254_740_995),
+        Some(1),
         Some(1),
         Some(2),
         Some(3),
     ]);
     assert_eq!(histogram_of(&large), Err(Unrepresentable::InvalidSpec));
+    // 2^53 itself is exact.
+    large.columns[0] = Column::Integer(vec![
+        Some(9_007_199_254_740_992),
+        Some(1),
+        Some(1),
+        Some(2),
+        Some(3),
+    ]);
+    assert!(histogram_of(&large).is_ok());
 }
 
 #[test]

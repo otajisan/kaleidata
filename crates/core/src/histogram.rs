@@ -55,7 +55,12 @@ pub fn histogram(table: &Table, index: usize, max_bins: usize) -> Result<Bins, U
         min = min.min(v);
         max = max.max(v);
     });
-    if integer && (min < -MAX_EXACT_INTEGER || max > MAX_EXACT_INTEGER) {
+    // Checked on the integers: converting first would round 2^53 + 1 down.
+    if let Column::Integer(v) = column
+        && v.iter()
+            .flatten()
+            .any(|n| n.unsigned_abs() > MAX_EXACT_INTEGER)
+    {
         return Err(Unrepresentable::InvalidSpec);
     }
     if values == 0 || min >= max {
@@ -143,7 +148,7 @@ fn for_each_number(column: &Column, f: &mut dyn FnMut(f64)) {
 }
 
 /// Largest integer that `f64` holds exactly next to its neighbours (2^53).
-const MAX_EXACT_INTEGER: f64 = 9_007_199_254_740_992.0;
+const MAX_EXACT_INTEGER: u64 = 1 << 53;
 
 /// Sturges' rule: `ceil(log2 n) + 1` bins for `n` values.
 fn sturges(n: u64) -> usize {
