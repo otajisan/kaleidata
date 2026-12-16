@@ -129,6 +129,11 @@ export function describe(spec: ChartSpec): string {
 			return `${kind}: ${fieldName(spec, 'x')}（件数）`;
 		case 'boxplot':
 			return `${kind}: ${fieldName(spec, 'x')} × ${statisticName(spec)}`;
+		case 'scatter': {
+			const title = `${kind}: ${fieldName(spec, 'x')} × ${fieldName(spec, 'y')}`;
+			const sized = spec.encodings.some((e) => e.channel === 'size');
+			return sized ? `${title}、大きさ: ${fieldName(spec, 'size')}` : title;
+		}
 		default: {
 			const title = `${kind}: ${measureName(spec, 'x')} × ${measureName(spec, 'y')}`;
 			return hasSeries(spec) ? `${title}、${fieldName(spec, 'color')}ごと` : title;
@@ -236,7 +241,45 @@ function line(spec: ChartSpec): ChartOption {
 	};
 }
 
+/** Smallest and largest bubble diameters, in pixels. */
+export const BUBBLE_DIAMETERS = [6, 48] as const;
+
+/**
+ * Diameter of a bubble for `size` when the largest size is `max` (ADR-0014):
+ * the area above the smallest bubble grows in proportion to the size, so the
+ * diameter grows with its square root. Zero (and a missing or negative size,
+ * which the core never sends) gets the smallest bubble, so it stays visible.
+ */
+export function bubbleDiameter(size: number | null, max: number): number {
+	const [min, largest] = BUBBLE_DIAMETERS;
+	if (size === null || !(size > 0) || !(max > 0)) return min;
+	return min + (largest - min) * Math.sqrt(Math.min(size / max, 1));
+}
+
+/** A scatter plot whose points are sized by the `size` field. */
+function bubble(spec: ChartSpec): ChartOption {
+	const xs = column(spec, 'x');
+	const ys = column(spec, 'y');
+	const sizes = column(spec, 'size').map(numeric);
+	const max = sizes.reduce<number>((m, s) => (s !== null && s > m ? s : m), 0);
+	const data = xs.map((x, i) => {
+		const size = sizes[i] ?? null;
+		return {
+			value: [numeric(x), numeric(ys[i] ?? null), size],
+			symbolSize: bubbleDiameter(size, max)
+		};
+	});
+	return {
+		...base,
+		tooltip: tooltip('item'),
+		xAxis: { type: 'value', name: fieldName(spec, 'x'), scale: true },
+		yAxis: { type: 'value', name: fieldName(spec, 'y'), scale: true },
+		series: [{ type: 'scatter', name: fieldName(spec, 'size'), data, itemStyle: { opacity: 0.6 } }]
+	};
+}
+
 function scatter(spec: ChartSpec): ChartOption {
+	if (spec.encodings.some((e) => e.channel === 'size')) return bubble(spec);
 	const ys = column(spec, 'y');
 	const data = column(spec, 'x').map((x, i) => [numeric(x), numeric(ys[i] ?? null)]);
 	return {

@@ -13,6 +13,10 @@ use crate::table::Value;
 /// Each further chart of a kind already placed multiplies its score by this.
 pub const KIND_DECAY: f64 = 0.8;
 
+/// Factor for a bubble chart: sizes (areas) are read less accurately than
+/// positions (Cleveland & McGill, 1984; ADR-0014).
+pub const SIZE_FACTOR: f64 = 0.8;
+
 /// Factor for a chart whose plotted values are all the same.
 pub const FLAT_FACTOR: f64 = 0.1;
 
@@ -176,7 +180,11 @@ fn correlation(spec: &ChartSpec) -> f64 {
 /// for scatter plots, `0.5 + 0.5 * |r|`.
 fn signal_factor(spec: &ChartSpec) -> f64 {
     if spec.kind == ChartKind::Scatter {
-        if is_flat(spec, Channel::X) || is_flat(spec, Channel::Y) {
+        let has_size = spec.encodings.iter().any(|e| e.channel == Channel::Size);
+        if is_flat(spec, Channel::X)
+            || is_flat(spec, Channel::Y)
+            || (has_size && is_flat(spec, Channel::Size))
+        {
             return FLAT_FACTOR;
         }
         return 0.5 + 0.5 * correlation(spec).abs();
@@ -192,8 +200,14 @@ fn signal_factor(spec: &ChartSpec) -> f64 {
 /// `binding` is the one the chart was built from and `schema` the table's.
 pub fn score(spec: &ChartSpec, binding: &Binding, schema: &Schema) -> Option<f64> {
     let base = base_score(spec.kind)?;
+    let size = if spec.encodings.iter().any(|e| e.channel == Channel::Size) {
+        SIZE_FACTOR
+    } else {
+        1.0
+    };
     Some(
-        base * missing_factor(binding, schema)
+        base * size
+            * missing_factor(binding, schema)
             * category_factor(spec.kind, binding, schema)
             * signal_factor(spec),
     )
