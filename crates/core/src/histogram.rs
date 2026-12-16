@@ -33,7 +33,9 @@ impl std::fmt::Debug for Bins {
 ///
 /// Fails with `NotNumeric` for other columns, `TooFewCategories` when every
 /// value is the same (or there is none), and `InvalidSpec` when the edges
-/// cannot be represented as distinct finite numbers.
+/// cannot be represented as distinct finite numbers or an integer is beyond
+/// ±2^53 (where distinct integers share one `f64`). Non-finite floats are
+/// skipped like missing values.
 pub fn histogram(table: &Table, index: usize, max_bins: usize) -> Result<Bins, Unrepresentable> {
     let column = table
         .columns
@@ -53,6 +55,9 @@ pub fn histogram(table: &Table, index: usize, max_bins: usize) -> Result<Bins, U
         min = min.min(v);
         max = max.max(v);
     });
+    if integer && (min < -MAX_EXACT_INTEGER || max > MAX_EXACT_INTEGER) {
+        return Err(Unrepresentable::InvalidSpec);
+    }
     if values == 0 || min >= max {
         return Err(Unrepresentable::TooFewCategories {
             column: index,
@@ -74,7 +79,7 @@ pub fn histogram(table: &Table, index: usize, max_bins: usize) -> Result<Bins, U
         let last = (max / w).floor();
         let mut count = last - first + 1.0;
         // A float maximum on an edge closes the last bin instead of opening one.
-        if !integer && last * w == max && count > 1.0 {
+        if !integer && width.edge(last) == max && count > 1.0 {
             count -= 1.0;
         }
         if count <= max_bins.max(1) as f64 {
@@ -92,6 +97,10 @@ pub fn histogram(table: &Table, index: usize, max_bins: usize) -> Result<Bins, U
         }
         edges.push(edge);
         previous = edge;
+    }
+    // Rounding must not leave a value outside the bins.
+    if edges.first().is_none_or(|&e| min < e) || edges.last().is_none_or(|&e| max > e) {
+        return Err(Unrepresentable::InvalidSpec);
     }
 
     let mut counts = vec![0_u64; count];
@@ -124,10 +133,17 @@ pub fn histogram(table: &Table, index: usize, max_bins: usize) -> Result<Bins, U
 fn for_each_number(column: &Column, f: &mut dyn FnMut(f64)) {
     match column {
         Column::Integer(v) => v.iter().flatten().for_each(|&n| f(n as f64)),
-        Column::Float(v) => v.iter().flatten().for_each(|&n| f(n)),
+        Column::Float(v) => v
+            .iter()
+            .flatten()
+            .filter(|n| n.is_finite())
+            .for_each(|&n| f(n)),
         _ => {}
     }
 }
+
+/// Largest integer that `f64` holds exactly next to its neighbours (2^53).
+const MAX_EXACT_INTEGER: f64 = 9_007_199_254_740_992.0;
 
 /// Sturges' rule: `ceil(log2 n) + 1` bins for `n` values.
 fn sturges(n: u64) -> usize {
@@ -172,8 +188,7 @@ impl Width {
         } else {
             (1.0, exponent)
         };
-        let width = Width { mantissa, exponent };
-        width.value().is_finite().then_some(width)
+        Width { mantissa, exponent }.usable()
     }
 
     /// The next larger nice width.
@@ -192,7 +207,14 @@ impl Width {
                 exponent: self.exponent + 1,
             },
         };
-        next.value().is_finite().then_some(next)
+        next.usable()
+    }
+
+    /// `Some(self)` if the width is a positive finite number: below about
+    /// 1e-308 the power of ten overflows and the width would be zero.
+    fn usable(self) -> Option<Self> {
+        let value = self.value();
+        (value.is_finite() && value > 0.0).then_some(self)
     }
 
     fn value(self) -> f64 {
@@ -248,5 +270,6 @@ mod tests {
         assert_eq!(value(0.0), None);
         assert_eq!(value(f64::INFINITY), None);
         assert!(Width::near(1e308).and_then(Width::next).is_none());
+        assert_eq!(value(2.5e-311), None);
     }
 }

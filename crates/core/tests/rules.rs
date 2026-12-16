@@ -10,8 +10,8 @@ use kaleidata_core::rules::{
     BarRule, HeatmapRule, HistogramRule, LineRule, PieRule, ScatterRule, TableRule,
 };
 use kaleidata_core::{
-    Aggregate, Binding, Channel, ChartKind, ChartRule, ChartSpec, DelimitedOptions, Evaluation,
-    Table, TimeUnit, Unrepresentable, Value, evaluate, infer, read_delimited,
+    Aggregate, Binding, Channel, ChartKind, ChartRule, ChartSpec, Column, DelimitedOptions,
+    Evaluation, Table, TimeUnit, Unrepresentable, Value, evaluate, infer, read_delimited,
 };
 use proptest::prelude::*;
 
@@ -618,6 +618,40 @@ fn histogram_of_a_huge_range_stays_finite_or_is_rejected() {
     if let Ok(spec) = histogram_of(&close) {
         spec.validate().expect("valid");
     }
+}
+
+#[test]
+fn histogram_rejects_what_floats_cannot_tell_apart() {
+    // A range too narrow for a power of ten above zero.
+    let tiny = numbers(&["0", "1e-310", "2e-310", "3e-310", "4e-310"]);
+    assert_eq!(histogram_of(&tiny), Err(Unrepresentable::InvalidSpec));
+    // Integers beyond 2^53 share floats with their neighbours (the reader
+    // keeps such numbers as text; other callers may not).
+    let mut large = numbers(&["1", "2", "3", "4", "5"]);
+    large.columns[0] = Column::Integer(vec![
+        Some(9_007_199_254_740_993),
+        Some(9_007_199_254_740_995),
+        Some(1),
+        Some(2),
+        Some(3),
+    ]);
+    assert_eq!(histogram_of(&large), Err(Unrepresentable::InvalidSpec));
+}
+
+#[test]
+fn histogram_skips_non_finite_floats() {
+    let mut nan = numbers(&["0.5", "1.5", "2.5", "3.5", "4.5", "5.5"]);
+    nan.columns[0] = Column::Float(vec![
+        Some(0.5),
+        Some(f64::NAN),
+        Some(1.5),
+        Some(f64::INFINITY),
+        Some(2.5),
+        Some(3.5),
+        Some(4.5),
+    ]);
+    let spec = histogram_of(&nan).expect("buildable");
+    assert_eq!(numbers_of(&spec.data.columns[2]).iter().sum::<f64>(), 5.0);
 }
 
 proptest! {
