@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 
 use kaleidata_core::{
-    Aggregate, Binding, Channel, ChartData, ChartKind, ChartRule, ChartSpec, Column, ColumnProfile,
-    DataType, Encoding, Error, MeasureType, SPEC_VERSION, Schema, Table, TextColumn, TimeUnit,
-    Unrepresentable, Value,
+    Aggregate, Binding, Bins, Channel, ChartData, ChartKind, ChartRule, ChartSpec, Column,
+    ColumnProfile, DataType, Encoding, Error, MeasureType, SPEC_VERSION, Schema, Table, TextColumn,
+    TimeUnit, Unrepresentable, Value,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -102,6 +102,17 @@ fn time_unit_is_a_snake_case_string_on_the_encoding() {
     let unknown =
         json!({ "channel": "x", "field": 0, "measure": "temporal", "time_unit": "decade" });
     assert!(serde_json::from_value::<Encoding>(unknown).is_err());
+}
+
+#[test]
+fn histogram_kind_and_x2_channel_are_snake_case_strings() {
+    assert_eq!(
+        serde_json::to_value(ChartKind::Histogram).unwrap(),
+        json!("histogram")
+    );
+    assert_eq!(serde_json::to_value(Channel::X2).unwrap(), json!("x2"));
+    round_trip(&ChartKind::Histogram);
+    round_trip(&Channel::X2);
 }
 
 #[test]
@@ -254,7 +265,14 @@ fn debug_output_never_contains_user_data() {
         Value::Text(secret.into()),
     ];
 
+    let bins = Bins {
+        edges: vec![42.125, 43.0],
+        counts: vec![42_125],
+        values: 42_125,
+    };
+
     let mut outputs = vec![
+        format!("{bins:?}"),
         format!("{profile:?}"),
         format!("{table:?}"),
         format!("{spec:?}"),

@@ -9,8 +9,16 @@
 /** Version of the ChartSpec format this UI understands. */
 export const SPEC_VERSION = 1;
 
-export const CHART_KINDS = ['table', 'bar', 'line', 'scatter', 'pie', 'heatmap'] as const;
-export const CHANNELS = ['x', 'y', 'color', 'size', 'theta'] as const;
+export const CHART_KINDS = [
+	'table',
+	'bar',
+	'line',
+	'scatter',
+	'pie',
+	'heatmap',
+	'histogram'
+] as const;
+export const CHANNELS = ['x', 'x2', 'y', 'color', 'size', 'theta'] as const;
 export const MEASURES = ['quantitative', 'temporal', 'ordinal', 'nominal'] as const;
 export const AGGREGATES = ['count', 'sum', 'mean', 'min', 'max'] as const;
 export const TIME_UNITS = ['minute', 'hour', 'day', 'week', 'month', 'year'] as const;
@@ -116,7 +124,9 @@ const REQUIRED_CHANNELS: Record<ChartKind, readonly Channel[]> = {
 	line: ['x', 'y'],
 	scatter: ['x', 'y'],
 	pie: ['color', 'theta'],
-	heatmap: ['x', 'y', 'color']
+	heatmap: ['x', 'y', 'color'],
+	// Bins: start (x), end (x2) and count (y) per row (ADR-0010).
+	histogram: ['x', 'x2', 'y']
 };
 
 /**

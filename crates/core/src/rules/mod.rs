@@ -10,7 +10,7 @@ mod kinds;
 use serde::{Deserialize, Serialize};
 
 pub use conditions::{ChannelCondition, Conditions, MAX_MISSING_RATIO};
-pub use kinds::{BarRule, HeatmapRule, LineRule, PieRule, ScatterRule, TableRule};
+pub use kinds::{BarRule, HeatmapRule, HistogramRule, LineRule, PieRule, ScatterRule, TableRule};
 
 use crate::rank::rank;
 use crate::rule::{Binding, ChartRule, Unrepresentable};
@@ -51,7 +51,7 @@ impl std::fmt::Debug for Evaluation {
     }
 }
 
-/// The six basic rules, in gallery order. `seed` drives scatter sampling.
+/// The basic rules, in the order their candidates are tried. `seed` drives scatter sampling.
 pub fn basic_rules(seed: u64) -> Vec<Box<dyn ChartRule>> {
     vec![
         Box::new(TableRule),
@@ -60,6 +60,7 @@ pub fn basic_rules(seed: u64) -> Vec<Box<dyn ChartRule>> {
         Box::new(ScatterRule { seed }),
         Box::new(PieRule),
         Box::new(HeatmapRule),
+        Box::new(HistogramRule),
     ]
 }
 

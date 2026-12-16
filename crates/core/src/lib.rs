@@ -14,6 +14,7 @@ mod analyze;
 mod date;
 mod encoding;
 mod error;
+pub mod histogram;
 pub mod infer;
 pub mod limits;
 pub mod rank;
@@ -32,6 +33,7 @@ pub use aggregate::{
 pub use analyze::{Analysis, InputFormat, analyze};
 pub use encoding::{DetectedEncoding, TextEncoding, detect_encoding};
 pub use error::{Error, Result};
+pub use histogram::{Bins, histogram};
 pub use infer::{TYPE_THRESHOLD, infer};
 pub use rank::{rank, score};
 pub use read::{Delimited, DelimitedOptions, Delimiter, RawTable, read_delimited, read_json};

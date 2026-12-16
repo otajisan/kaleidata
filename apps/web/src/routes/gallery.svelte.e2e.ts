@@ -30,13 +30,16 @@ async function load(page: Page, path: string) {
 test('the gallery shows a card for every chart kind and draws visible ones', async ({ page }) => {
 	const { errors, violations } = await load(page, 'csv/sales.csv');
 	const cards = page.getByTestId('chart-card');
-	for (const kind of ['table', 'bar', 'line', 'scatter', 'pie', 'heatmap']) {
+	for (const kind of ['table', 'bar', 'line', 'scatter', 'pie', 'heatmap', 'histogram']) {
 		await expect(cards.and(page.locator(`[data-kind="${kind}"]`)).first()).toBeAttached();
 	}
 	await expect(cards.first().locator('table')).toBeVisible();
 	await expect(
 		page.locator('[data-testid="chart-card"][data-kind="bar"] canvas').first()
 	).toBeVisible();
+	const histogram = cards.and(page.locator('[data-kind="histogram"]')).first();
+	await histogram.scrollIntoViewIfNeeded();
+	await expect(histogram.locator('canvas')).toBeVisible();
 	expect(await violations()).toEqual([]);
 	expect(errors).toEqual([]);
 });

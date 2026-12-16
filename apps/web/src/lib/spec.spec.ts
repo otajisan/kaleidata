@@ -45,6 +45,35 @@ describe('isValidSpec', () => {
 		expect(isValidSpec(spec)).toBe(true);
 	});
 
+	it('accepts a histogram with bin starts, ends and counts', () => {
+		expect(
+			isValidSpec({
+				spec_version: SPEC_VERSION,
+				kind: 'histogram',
+				encodings: [
+					{ channel: 'x', field: 0, measure: 'quantitative' },
+					{ channel: 'x2', field: 1, measure: 'quantitative' },
+					{ channel: 'y', field: 2, measure: 'quantitative', aggregate: 'count' }
+				],
+				data: { fields: ['n', 'n', 'count'], columns: [[0], [1], [4]] }
+			})
+		).toBe(true);
+	});
+
+	it('rejects a histogram without bin ends', () => {
+		expect(
+			isValidSpec({
+				spec_version: SPEC_VERSION,
+				kind: 'histogram',
+				encodings: [
+					{ channel: 'x', field: 0, measure: 'quantitative' },
+					{ channel: 'y', field: 1, measure: 'quantitative', aggregate: 'count' }
+				],
+				data: { fields: ['n', 'count'], columns: [[0], [4]] }
+			})
+		).toBe(false);
+	});
+
 	it('accepts a table with no encodings and no rows', () => {
 		expect(
 			isValidSpec({

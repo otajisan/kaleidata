@@ -41,7 +41,8 @@ export const KIND_LABELS: Record<ChartKind, string> = {
 	line: '折れ線グラフ',
 	scatter: '散布図',
 	pie: '円グラフ',
-	heatmap: 'ヒートマップ'
+	heatmap: 'ヒートマップ',
+	histogram: 'ヒストグラム'
 };
 
 const AGGREGATE_LABELS: Record<Aggregate, string> = {
@@ -112,6 +113,8 @@ export function describe(spec: ChartSpec): string {
 			return `${kind}: ${fieldName(spec, 'color')} × ${measureName(spec, 'theta')}`;
 		case 'heatmap':
 			return `${kind}: ${fieldName(spec, 'x')} × ${fieldName(spec, 'y')}（件数）`;
+		case 'histogram':
+			return `${kind}: ${fieldName(spec, 'x')}（件数）`;
 		default:
 			return `${kind}: ${measureName(spec, 'x')} × ${measureName(spec, 'y')}`;
 	}
@@ -253,6 +256,38 @@ function heatmap(spec: ChartSpec): ChartOption {
 	};
 }
 
+/** Label of a histogram bin, for example "0.2–0.4". */
+export function binLabel(start: Value, end: Value): string {
+	return `${label(start)}–${label(end)}`;
+}
+
+/**
+ * Bars that touch, one per bin of equal width (ADR-0010). The bins are laid
+ * out as categories in order, labelled with their range.
+ */
+function histogram(spec: ChartSpec): ChartOption {
+	const ends = column(spec, 'x2');
+	return {
+		...base,
+		tooltip: tooltip('axis'),
+		xAxis: {
+			type: 'category',
+			name: fieldName(spec, 'x'),
+			data: column(spec, 'x').map((start, i) => binLabel(start, ends[i] ?? null))
+		},
+		yAxis: { type: 'value', name: AGGREGATE_LABELS.count },
+		series: [
+			{
+				type: 'bar',
+				name: AGGREGATE_LABELS.count,
+				data: column(spec, 'y').map(numeric),
+				barCategoryGap: '0%',
+				itemStyle: { borderColor: '#fff', borderWidth: 1 }
+			}
+		]
+	};
+}
+
 /**
  * Builds the ECharts option for a validated spec, or `null` for a table
  * (tables are rendered as HTML tables, not by ECharts).
@@ -271,5 +306,7 @@ export function toOption(spec: ChartSpec): ChartOption | null {
 			return pie(spec);
 		case 'heatmap':
 			return heatmap(spec);
+		case 'histogram':
+			return histogram(spec);
 	}
 }

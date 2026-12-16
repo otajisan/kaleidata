@@ -30,6 +30,9 @@ pub enum ChartKind {
     Pie,
     /// Heatmap.
     Heatmap,
+    /// Histogram: row counts per equal-width bin of one quantitative column
+    /// (ADR-0010).
+    Histogram,
 }
 
 /// Visual channel that a column is mapped to.
@@ -39,6 +42,8 @@ pub enum ChartKind {
 pub enum Channel {
     /// Horizontal position.
     X,
+    /// End of a horizontal range that starts at `X` (histogram bins, ADR-0010).
+    X2,
     /// Vertical position.
     Y,
     /// Color (series or intensity).

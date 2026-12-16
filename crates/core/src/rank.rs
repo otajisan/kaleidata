@@ -22,6 +22,8 @@ pub const FLAT_FACTOR: f64 = 0.1;
 pub fn base_score(kind: ChartKind) -> Option<f64> {
     match kind {
         ChartKind::Bar | ChartKind::Line | ChartKind::Scatter => Some(1.0),
+        // One column on its own says less than a relation between two (ADR-0010).
+        ChartKind::Histogram => Some(0.9),
         ChartKind::Heatmap => Some(0.8),
         ChartKind::Pie => Some(0.7),
         ChartKind::Table => None,
@@ -35,14 +37,14 @@ fn readable_categories(kind: ChartKind) -> Option<(u64, u64)> {
         ChartKind::Bar => Some((3, 12)),
         ChartKind::Pie => Some((2, 6)),
         ChartKind::Heatmap => Some((3, 20)),
-        ChartKind::Table | ChartKind::Line | ChartKind::Scatter => None,
+        ChartKind::Table | ChartKind::Line | ChartKind::Scatter | ChartKind::Histogram => None,
     }
 }
 
 /// Channel whose values the chart shows as amounts.
 fn value_channel(kind: ChartKind) -> Option<Channel> {
     match kind {
-        ChartKind::Bar | ChartKind::Line => Some(Channel::Y),
+        ChartKind::Bar | ChartKind::Line | ChartKind::Histogram => Some(Channel::Y),
         ChartKind::Pie => Some(Channel::Theta),
         ChartKind::Heatmap => Some(Channel::Color),
         ChartKind::Table | ChartKind::Scatter => None,
@@ -351,6 +353,7 @@ mod tests {
         assert_eq!(base_score(ChartKind::Scatter), Some(1.0));
         assert_eq!(base_score(ChartKind::Heatmap), Some(0.8));
         assert_eq!(base_score(ChartKind::Pie), Some(0.7));
+        assert_eq!(base_score(ChartKind::Histogram), Some(0.9));
         assert_eq!(base_score(ChartKind::Table), None);
     }
 
