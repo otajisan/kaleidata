@@ -598,6 +598,24 @@ fn series_spec(
     let (x, x_encoding) = x;
     let aggregate = value_aggregate(table, y);
     let grouped = group_by2_time(table, x, unit, color, y, aggregate)?;
+    // The schema counts values on rows that grouping may skip (a missing x
+    // or color), so count what is left: one series or one category is not
+    // a chart with series.
+    for (column, keys) in [(x, &grouped.x), (color, &grouped.y)] {
+        let mut distinct: Vec<&Value> = Vec::new();
+        for key in keys {
+            if !distinct.contains(&key) {
+                distinct.push(key);
+            }
+        }
+        if distinct.len() < 2 {
+            return Err(Unrepresentable::TooFewCategories {
+                column,
+                min: 2,
+                actual: distinct.len() as u64,
+            });
+        }
+    }
     // Stacked bars add up to a whole: sums or counts with no negative part.
     let stack = kind == ChartKind::Bar
         && aggregate != Aggregate::Mean

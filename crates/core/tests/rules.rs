@@ -927,6 +927,30 @@ fn series_counts_are_bounded() {
 }
 
 #[test]
+fn series_left_after_skipping_missing_rows_are_counted() {
+    // `b` only appears where the category is missing: one series is left.
+    let one_series = table("c,s,n\na,x,1\nb,x,2\n,y,3\n,y,4\n");
+    assert_eq!(
+        series_bar_of(&one_series, Some(2)),
+        Err(Unrepresentable::TooFewCategories {
+            column: 1,
+            min: 2,
+            actual: 1
+        })
+    );
+    // `b` only appears where the series is missing: one category is left.
+    let one_category = table("c,s,n\na,x,1\na,y,2\nb,,3\nb,,4\n");
+    assert_eq!(
+        series_bar_of(&one_category, Some(2)),
+        Err(Unrepresentable::TooFewCategories {
+            column: 0,
+            min: 2,
+            actual: 1
+        })
+    );
+}
+
+#[test]
 fn series_skip_rows_with_a_missing_series_or_value() {
     let spec = series_bar_of(
         &table("c,s,n\na,x,1\na,,5\nb,x,2\nb,y,\nb,y,3\na,y,4\n"),
