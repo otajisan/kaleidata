@@ -32,6 +32,8 @@ pub fn base_score(kind: ChartKind) -> Option<f64> {
         ChartKind::Boxplot => Some(0.9),
         ChartKind::Heatmap => Some(0.8),
         ChartKind::Pie => Some(0.7),
+        // Areas are read less accurately than angles (ADR-0015).
+        ChartKind::Treemap => Some(0.6),
         ChartKind::Table => None,
     }
 }
@@ -43,6 +45,7 @@ fn readable_categories(kind: ChartKind) -> Option<(u64, u64)> {
         ChartKind::Bar | ChartKind::Boxplot => Some((3, 12)),
         ChartKind::Pie => Some((2, 6)),
         ChartKind::Heatmap => Some((3, 20)),
+        ChartKind::Treemap => Some((3, 30)),
         ChartKind::Table | ChartKind::Line | ChartKind::Scatter | ChartKind::Histogram => None,
     }
 }
@@ -53,6 +56,7 @@ fn value_channel(kind: ChartKind) -> Option<Channel> {
         ChartKind::Bar | ChartKind::Line | ChartKind::Histogram => Some(Channel::Y),
         ChartKind::Pie => Some(Channel::Theta),
         ChartKind::Heatmap => Some(Channel::Color),
+        ChartKind::Treemap => Some(Channel::Size),
         // A box plot's `y` fields are several statistics, not one amount.
         ChartKind::Table | ChartKind::Scatter | ChartKind::Boxplot => None,
     }
@@ -200,7 +204,10 @@ fn signal_factor(spec: &ChartSpec) -> f64 {
 /// `binding` is the one the chart was built from and `schema` the table's.
 pub fn score(spec: &ChartSpec, binding: &Binding, schema: &Schema) -> Option<f64> {
     let base = base_score(spec.kind)?;
-    let size = if spec.encodings.iter().any(|e| e.channel == Channel::Size) {
+    // A treemap shows its amounts as areas anyway; its base score says so.
+    let size = if spec.kind == ChartKind::Scatter
+        && spec.encodings.iter().any(|e| e.channel == Channel::Size)
+    {
         SIZE_FACTOR
     } else {
         1.0

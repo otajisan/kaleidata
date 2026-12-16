@@ -5,11 +5,12 @@ use std::fmt::Write as _;
 use kaleidata_core::limits::{
     MAX_BAR_CATEGORIES, MAX_BOXPLOT_CATEGORIES, MAX_BUBBLE_POINTS, MAX_CANDIDATES_PER_KIND,
     MAX_HISTOGRAM_BINS, MAX_LINE_POINTS, MAX_PIE_SLICES, MAX_SCATTER_POINTS, MAX_SERIES,
-    MAX_SERIES_BAR_CATEGORIES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MIN_HISTOGRAM_VALUES,
+    MAX_SERIES_BAR_CATEGORIES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MAX_TREEMAP_CATEGORIES,
+    MAX_TREEMAP_DETAILS, MIN_HISTOGRAM_VALUES,
 };
 use kaleidata_core::rules::{
-    BarRule, BoxplotRule, BubbleRule, HeatmapRule, HistogramRule, LineRule, PieRule, ScatterRule,
-    SeriesBarRule, SeriesLineRule, TableRule,
+    BarRule, BoxplotRule, BubbleRule, HeatmapRule, HistogramRule, LineRule, NestedTreemapRule,
+    PieRule, ScatterRule, SeriesBarRule, SeriesLineRule, TableRule, TreemapRule,
 };
 use kaleidata_core::{
     Aggregate, Binding, Channel, ChartKind, ChartRule, ChartSpec, Column, DelimitedOptions,
@@ -74,6 +75,7 @@ fn sales_gives_every_basic_kind() {
         ChartKind::Heatmap,
         ChartKind::Histogram,
         ChartKind::Boxplot,
+        ChartKind::Treemap,
     ] {
         assert!(!specs_of(&evaluation, kind).is_empty(), "{kind:?}");
     }
@@ -99,7 +101,9 @@ fn sales_gallery_order() {
     // all 1 per date is flat and sinks. Prices are not summed, so there are
     // no price pies (ADR-0009). Histograms score a little lower than the
     // charts of two columns (ADR-0010). Series (a third column on `color`)
-    // follow the plain charts of the same columns (ADR-0013).
+    // follow the plain charts of the same columns (ADR-0013). Treemaps
+    // (areas) score below pies (angles), and nested treemaps follow the
+    // plain ones (ADR-0015).
     assert_eq!(
         gallery(&evaluation),
         [
@@ -116,25 +120,33 @@ fn sales_gallery_order() {
             "Pie region,units",
             "Bar region,count",
             "Line date,region,units",
+            "Treemap region,units",
             "Boxplot product,units,units,units,units,units,units",
             "Pie region,count",
             "Bar product,units",
             "Line date,region,price",
+            "Treemap region,count",
             "Boxplot product,price,price,price,price,price,price",
             "Pie product,units",
             "Bar product,price",
             "Line date,product,units",
+            "Treemap product,units",
             "Bar region,product,units",
             "Line date,product,price",
+            "Treemap region,product,units",
             "Bar region,product,price",
+            "Treemap product,region,units",
             "Bar product,region,units",
             "Bar product,region,price",
             "Heatmap region,product,count",
             "Pie product,count",
             "Line date,count",
             "Line date,region,count",
+            "Treemap product,count",
             "Line date,product,count",
+            "Treemap region,product,count",
             "Bar product,count",
+            "Treemap product,region,count",
             "Bar region,product,count",
             "Bar product,region,count",
         ]
@@ -313,7 +325,15 @@ fn one_column_gives_a_table_and_category_charts_only() {
     let evaluation = evaluate(&table("c\na\nb\na\nc\n"), 0);
     let mut kinds: Vec<ChartKind> = evaluation.specs.iter().map(|s| s.kind).collect();
     kinds.dedup();
-    assert_eq!(kinds, [ChartKind::Table, ChartKind::Bar, ChartKind::Pie]);
+    assert_eq!(
+        kinds,
+        [
+            ChartKind::Table,
+            ChartKind::Bar,
+            ChartKind::Pie,
+            ChartKind::Treemap
+        ]
+    );
 }
 
 #[test]
@@ -1107,4 +1127,170 @@ fn bubbles_score_below_the_same_scatter_plot() {
     let plain = kaleidata_core::score(&scatter, &xy, &towns.schema).expect("scored");
     let sized = kaleidata_core::score(&bubble, &xys, &towns.schema).expect("scored");
     assert!((sized - plain * kaleidata_core::rank::SIZE_FACTOR).abs() < 1e-12);
+}
+
+fn treemap_of(table: &Table, pairs: &[(Channel, usize)]) -> Result<ChartSpec, Unrepresentable> {
+    let binding = binding(pairs);
+    if binding.channels.contains_key(&Channel::Detail) {
+        NestedTreemapRule.build(table, &binding)
+    } else {
+        TreemapRule.build(table, &binding)
+    }
+}
+
+#[test]
+fn treemaps_sum_or_count_per_category() {
+    let data = table("c,n\na,1\nb,2\na,3\n");
+    let summed = treemap_of(&data, &[(Channel::Color, 0), (Channel::Size, 1)]).expect("treemap");
+    assert_eq!(summed.kind, ChartKind::Treemap);
+    assert_eq!(summed.data.fields, ["c", "n"]);
+    assert_eq!(
+        summed.data.columns,
+        [
+            vec![Value::Text("a".into()), Value::Text("b".into())],
+            vec![Value::Number(4.0), Value::Number(2.0)],
+        ]
+    );
+    let size = summed
+        .encodings
+        .iter()
+        .find(|e| e.channel == Channel::Size)
+        .expect("size");
+    assert_eq!((size.field, size.aggregate), (1, Some(Aggregate::Sum)));
+
+    let counted = treemap_of(&data, &[(Channel::Color, 0)]).expect("treemap");
+    assert_eq!(counted.data.fields, ["c", "count"]);
+    assert_eq!(
+        counted.data.columns[1],
+        [Value::Number(2.0), Value::Number(1.0)]
+    );
+}
+
+#[test]
+fn treemap_areas_cannot_be_negative_or_all_zero() {
+    let negative = table("c,n\na,1\nb,-5\na,2\n");
+    assert_eq!(
+        treemap_of(&negative, &[(Channel::Color, 0), (Channel::Size, 1)]),
+        Err(Unrepresentable::NotPositive { column: 1 })
+    );
+    let zeros = table("c,n\na,0\nb,0\na,0\n");
+    assert_eq!(
+        treemap_of(&zeros, &[(Channel::Color, 0), (Channel::Size, 1)]),
+        Err(Unrepresentable::NotPositive { column: 1 })
+    );
+    // A zero area next to positive ones is drawn (it is just empty).
+    let one_zero = table("c,n\na,0\nb,3\na,0\n");
+    let spec = treemap_of(&one_zero, &[(Channel::Color, 0), (Channel::Size, 1)]).expect("treemap");
+    assert_eq!(
+        spec.data.columns[1],
+        [Value::Number(0.0), Value::Number(3.0)]
+    );
+}
+
+#[test]
+fn treemaps_need_two_categories_and_a_summable_value() {
+    let single = table("c,n\na,1\na,2\na,3\n");
+    assert_eq!(
+        treemap_of(&single, &[(Channel::Color, 0)]),
+        Err(Unrepresentable::TooFewCategories {
+            column: 0,
+            min: 2,
+            actual: 1,
+        })
+    );
+    // Prices are not parts of a whole (ADR-0009).
+    let evaluation = evaluate(&sales(), 0);
+    assert!(
+        reasons_of(&evaluation, ChartKind::Treemap)
+            .contains(&&Unrepresentable::NotAdditive { column: 3 })
+    );
+    assert!(
+        specs_of(&evaluation, ChartKind::Treemap).iter().all(|s| !s
+            .data
+            .fields
+            .iter()
+            .any(|f| f == "price"))
+    );
+}
+
+#[test]
+fn treemap_category_limits_are_inclusive() {
+    let at_limit = evaluate(&categories(MAX_TREEMAP_CATEGORIES as usize), 0);
+    assert!(!specs_of(&at_limit, ChartKind::Treemap).is_empty());
+
+    let over = evaluate(&categories(MAX_TREEMAP_CATEGORIES as usize + 1), 0);
+    assert!(specs_of(&over, ChartKind::Treemap).is_empty());
+    assert!(
+        reasons_of(&over, ChartKind::Treemap)
+            .iter()
+            .all(|r| matches!(r, Unrepresentable::TooManyCategories { .. }))
+    );
+
+    // Two outer categories and `details` inner ones, every pair present.
+    let nested = |details: usize| {
+        let mut csv = String::from("outer,inner\n");
+        for i in 0..details {
+            writeln!(csv, "a,d{i}\nb,d{i}").expect("string");
+        }
+        table(&csv)
+    };
+    let pairs = [(Channel::Color, 0), (Channel::Detail, 1)];
+    let spec = treemap_of(&nested(MAX_TREEMAP_DETAILS as usize), &pairs).expect("treemap");
+    assert_eq!(spec.data.columns[0].len(), 2 * MAX_TREEMAP_DETAILS as usize);
+    assert!(matches!(
+        treemap_of(&nested(MAX_TREEMAP_DETAILS as usize + 1), &pairs),
+        Err(Unrepresentable::TooManyCategories { column: 1, .. })
+    ));
+}
+
+#[test]
+fn nested_treemaps_have_one_rectangle_per_pair() {
+    let data = table("region,product,units\nN,A,1\nN,B,2\nS,A,3\nN,A,4\n");
+    let spec = treemap_of(
+        &data,
+        &[
+            (Channel::Color, 0),
+            (Channel::Detail, 1),
+            (Channel::Size, 2),
+        ],
+    )
+    .expect("treemap");
+    assert_eq!(spec.data.fields, ["region", "product", "units"]);
+    let text = |t: &str| Value::Text(t.into());
+    assert_eq!(
+        spec.data.columns,
+        [
+            vec![text("N"), text("N"), text("S")],
+            vec![text("A"), text("B"), text("A")],
+            vec![Value::Number(5.0), Value::Number(2.0), Value::Number(3.0)],
+        ]
+    );
+    let channels: Vec<(Channel, usize)> = spec
+        .encodings
+        .iter()
+        .map(|e| (e.channel, e.field))
+        .collect();
+    assert_eq!(
+        channels,
+        [
+            (Channel::Color, 0),
+            (Channel::Detail, 1),
+            (Channel::Size, 2)
+        ]
+    );
+}
+
+#[test]
+fn nested_treemaps_count_categories_after_skipping_missing_keys() {
+    // `inner` has two values, but the row with `q` has no outer key, so only
+    // `p` is left after grouping.
+    let data = table("outer,inner\nx,p\ny,p\n,q\nx,p\n");
+    assert_eq!(
+        treemap_of(&data, &[(Channel::Color, 0), (Channel::Detail, 1)]),
+        Err(Unrepresentable::TooFewCategories {
+            column: 1,
+            min: 2,
+            actual: 1,
+        })
+    );
 }

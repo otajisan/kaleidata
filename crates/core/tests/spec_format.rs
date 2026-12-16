@@ -405,3 +405,17 @@ fn chart_rule_trait_is_implementable() {
         Err(Unrepresentable::NotEnoughRows { min: 1, actual: 0 })
     );
 }
+
+#[test]
+fn treemap_kind_and_detail_channel_are_snake_case_strings() {
+    assert_eq!(
+        serde_json::to_value(ChartKind::Treemap).unwrap(),
+        json!("treemap")
+    );
+    assert_eq!(
+        serde_json::to_value(Channel::Detail).unwrap(),
+        json!("detail")
+    );
+    round_trip(&ChartKind::Treemap);
+    round_trip(&Channel::Detail);
+}

@@ -36,6 +36,9 @@ pub enum ChartKind {
     /// Box plot: quartiles, whiskers and outliers of a quantitative column per
     /// category (ADR-0011).
     Boxplot,
+    /// Treemap: rectangles whose areas are the amounts per category, nested
+    /// by a second category on `detail` (ADR-0015).
+    Treemap,
 }
 
 /// Visual channel that a column is mapped to.
@@ -55,6 +58,8 @@ pub enum Channel {
     Size,
     /// Angle (pie slices).
     Theta,
+    /// Finer grouping within each `color` category (treemap levels, ADR-0015).
+    Detail,
 }
 
 /// Aggregation or statistic applied to a field before plotting.

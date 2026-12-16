@@ -70,6 +70,7 @@ describe('createCoreApi', () => {
 			'boxplot',
 			'scatter',
 			'pie',
+			'treemap',
 			'heatmap'
 		]);
 		expect(result.analysis.specs.every(isValidSpec)).toBe(true);

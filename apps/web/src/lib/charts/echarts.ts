@@ -9,7 +9,8 @@ import {
 	HeatmapChart,
 	LineChart,
 	PieChart,
-	ScatterChart
+	ScatterChart,
+	TreemapChart
 } from 'echarts/charts';
 import {
 	GridComponent,
@@ -27,6 +28,7 @@ use([
 	PieChart,
 	HeatmapChart,
 	BoxplotChart,
+	TreemapChart,
 	GridComponent,
 	LegendPlainComponent,
 	TooltipComponent,
