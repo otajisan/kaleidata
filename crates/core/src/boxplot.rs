@@ -19,7 +19,8 @@ pub struct BoxStats {
     /// Largest value not above `q3 + 1.5 * IQR`.
     pub upper: f64,
     /// Values beyond the whiskers, ascending; thinned to at most the limit
-    /// given to [`box_stats`], always keeping the most extreme ones.
+    /// given to [`box_stats`], keeping the most extreme ones when the limit is
+    /// 2 or more.
     pub outliers: Vec<f64>,
     /// Number of outliers before thinning.
     pub outlier_count: usize,
@@ -52,8 +53,9 @@ pub fn quantile(sorted: &[f64], p: f64) -> Option<f64> {
 }
 
 /// Box statistics of ascending `sorted` values, keeping at most
-/// `max_outliers` outliers (at least the lowest and the highest). `None` if
-/// there are no values.
+/// `max_outliers` outliers (evenly spaced ranks that include the lowest and
+/// the highest when the limit is 2 or more; the lowest alone for a limit of
+/// 1). `None` if there are no values.
 pub fn box_stats(sorted: &[f64], max_outliers: usize) -> Option<BoxStats> {
     let q1 = quantile(sorted, 0.25)?;
     let median = quantile(sorted, 0.5)?;
@@ -75,12 +77,14 @@ pub fn box_stats(sorted: &[f64], max_outliers: usize) -> Option<BoxStats> {
     // Outlier `i` counts the low ones first, then the high ones.
     let outlier_count = sorted.len() - (end - start);
     let beyond = |i: usize| sorted.get(if i < start { i } else { i - start + end });
-    let keep = outlier_count.min(max_outliers.max(2));
+    let keep = outlier_count.min(max_outliers);
     let mut outliers = Vec::with_capacity(keep);
     for k in 0..keep {
         // Evenly spaced ranks, from the lowest to the highest outlier.
-        let i = if outlier_count <= max_outliers {
+        let i = if keep == outlier_count {
             k
+        } else if keep < 2 {
+            0
         } else {
             k * (outlier_count - 1) / (keep - 1)
         };
@@ -159,6 +163,20 @@ mod tests {
         assert_eq!(stats.outliers.len(), 5);
         assert_eq!(stats.outliers.first(), Some(&100.0));
         assert_eq!(stats.outliers.last(), Some(&149.0));
+    }
+
+    #[test]
+    fn small_outlier_limits_are_kept() {
+        let values = [-50.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 100.0];
+        assert_eq!(box_stats(&values, 0).expect("values").outliers, [0.0; 0]);
+        assert_eq!(box_stats(&values, 1).expect("values").outliers, [-50.0]);
+        assert_eq!(
+            box_stats(&values, 2).expect("values").outliers,
+            [-50.0, 100.0]
+        );
+        let one = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 100.0];
+        assert_eq!(box_stats(&one, 0).expect("values").outlier_count, 1);
+        assert_eq!(box_stats(&one, 0).expect("values").outliers, [0.0; 0]);
     }
 
     #[test]
