@@ -6,7 +6,9 @@
 use super::conditions::{
     CATEGORICAL, ChannelCondition, Conditions, MAX_MISSING_RATIO, QUANTITATIVE, TEMPORAL,
 };
-use crate::aggregate::{cell_value, group_by, group_by2, sample_rows};
+use crate::aggregate::{
+    cell_value, group_by, group_by2, group_over_time, is_additive, sample_rows,
+};
 use crate::limits::{
     MAX_BAR_CATEGORIES, MAX_HEATMAP_CATEGORIES, MAX_LINE_POINTS, MAX_PIE_SLICES,
     MAX_SCATTER_POINTS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
@@ -58,6 +60,7 @@ fn encoding(channel: Channel, field: usize, measure: MeasureType) -> Encoding {
         field,
         measure,
         aggregate: None,
+        time_unit: None,
     }
 }
 
@@ -75,17 +78,23 @@ fn spec(
     }
 }
 
-/// Grouped values per category: a count, or the sum of a value column.
+/// How a value column is aggregated (ADR-0009): the sum if summing it means
+/// something, otherwise the mean; the row count without a value column.
+fn value_aggregate(table: &Table, value: Option<usize>) -> Aggregate {
+    match value {
+        None => Aggregate::Count,
+        Some(column) if is_additive(table, column) => Aggregate::Sum,
+        Some(_) => Aggregate::Mean,
+    }
+}
+
+/// Grouped values per category, aggregated by `value_aggregate`.
 fn category_totals(
     table: &Table,
     category: usize,
     value: Option<usize>,
 ) -> Result<(String, Aggregate, Vec<Value>, Vec<Value>), Unrepresentable> {
-    let aggregate = if value.is_some() {
-        Aggregate::Sum
-    } else {
-        Aggregate::Count
-    };
+    let aggregate = value_aggregate(table, value);
     let grouped = group_by(table, category, value, aggregate)?;
     let value_name = match value {
         Some(column) => name(table, column)?,
@@ -141,7 +150,8 @@ impl ChartRule for TableRule {
     }
 }
 
-/// Bars per category: the row count, or the sum of a quantitative column.
+/// Bars per category: the row count, or the sum or mean of a quantitative
+/// column (ADR-0009).
 pub struct BarRule;
 
 impl BarRule {
@@ -188,14 +198,15 @@ impl ChartRule for BarRule {
     }
 }
 
-/// A line over time: the mean of a quantitative column, or the row count, per
-/// distinct time value.
+/// A line over time: the row count, or the sum or mean of a quantitative
+/// column, per distinct time or, when there are too many, per time step
+/// (ADR-0009).
 pub struct LineRule;
 
 impl LineRule {
     const CONDITIONS: Conditions = Conditions {
         channels: &[
-            channel(Channel::X, TEMPORAL, 2, MAX_LINE_POINTS as u64, false),
+            channel(Channel::X, TEMPORAL, 2, u64::MAX, false),
             channel(Channel::Y, QUANTITATIVE, 1, u64::MAX, true),
         ],
         min_rows: 2,
@@ -216,12 +227,8 @@ impl ChartRule for LineRule {
         Self::CONDITIONS.check(&table.schema, binding)?;
         let x = bound(binding, Channel::X)?;
         let y = binding.channels.get(&Channel::Y).copied();
-        let aggregate = if y.is_some() {
-            Aggregate::Mean
-        } else {
-            Aggregate::Count
-        };
-        let grouped = group_by(table, x, y, aggregate)?;
+        let aggregate = value_aggregate(table, y);
+        let (grouped, time_unit) = group_over_time(table, x, y, aggregate, MAX_LINE_POINTS)?;
         let value_name = match y {
             Some(column) => name(table, column)?,
             None => COUNT_FIELD.to_owned(),
@@ -229,7 +236,10 @@ impl ChartRule for LineRule {
         Ok(spec(
             ChartKind::Line,
             vec![
-                encoding(Channel::X, 0, MeasureType::Temporal),
+                Encoding {
+                    time_unit,
+                    ..encoding(Channel::X, 0, MeasureType::Temporal)
+                },
                 Encoding {
                     aggregate: Some(aggregate),
                     ..encoding(Channel::Y, 1, MeasureType::Quantitative)
@@ -297,7 +307,8 @@ impl ChartRule for ScatterRule {
     }
 }
 
-/// Slices per category: the row count, or the sum of a non-negative column.
+/// Slices per category: the row count, or the sum of a non-negative column
+/// whose sum means something (ADR-0009).
 pub struct PieRule;
 
 impl PieRule {
@@ -324,6 +335,12 @@ impl ChartRule for PieRule {
         Self::CONDITIONS.check(&table.schema, binding)?;
         let category = bound(binding, Channel::Color)?;
         let value = binding.channels.get(&Channel::Theta).copied();
+        // Slices are parts of a whole; a mean is not a part of anything.
+        if let Some(column) = value
+            && !is_additive(table, column)
+        {
+            return Err(Unrepresentable::NotAdditive { column });
+        }
         let (value_name, aggregate, keys, values) = category_totals(table, category, value)?;
         // A slice cannot be negative, and an all-zero pie shows nothing.
         let mut total = 0.0;

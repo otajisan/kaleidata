@@ -21,7 +21,9 @@ const bar = (): ChartSpec => ({
 interface Loose {
 	spec_version: unknown;
 	kind: unknown;
-	encodings: Partial<Record<'channel' | 'field' | 'measure' | 'aggregate', unknown>>[];
+	encodings: Partial<
+		Record<'channel' | 'field' | 'measure' | 'aggregate' | 'time_unit', unknown>
+	>[];
 	data: { fields: unknown[]; columns: unknown[][] };
 }
 
@@ -35,6 +37,12 @@ const broken = (change: (spec: Loose) => void): unknown => {
 describe('isValidSpec', () => {
 	it('accepts a valid spec', () => {
 		expect(isValidSpec(bar())).toBe(true);
+	});
+
+	it('accepts a time unit on an encoding', () => {
+		const spec = bar();
+		spec.encodings[0] = { ...spec.encodings[0], time_unit: 'month' };
+		expect(isValidSpec(spec)).toBe(true);
 	});
 
 	it('accepts a table with no encodings and no rows', () => {
@@ -55,6 +63,7 @@ describe('isValidSpec', () => {
 		['a fractional field index', (s: Loose) => (s.encodings[1].field = 0.5)],
 		['an unknown channel', (s: Loose) => (s.encodings[0].channel = 'z')],
 		['an unknown aggregate', (s: Loose) => (s.encodings[1].aggregate = 'p99')],
+		['an unknown time unit', (s: Loose) => (s.encodings[0].time_unit = 'decade')],
 		['fewer columns than fields', (s: Loose) => s.data.columns.pop()],
 		['columns of different lengths', (s: Loose) => s.data.columns[1].push(3)],
 		['a non-finite number', (s: Loose) => (s.data.columns[1][0] = Infinity)],

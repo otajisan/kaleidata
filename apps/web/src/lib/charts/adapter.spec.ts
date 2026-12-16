@@ -73,6 +73,26 @@ group('toOption', () => {
 		});
 	});
 
+	it('names the time step of a grouped line on the axis and in the title', () => {
+		const grouped = spec(
+			'line',
+			[
+				{ channel: 'x', field: 0, measure: 'temporal', time_unit: 'month' },
+				{ channel: 'y', field: 1, measure: 'quantitative', aggregate: 'sum' }
+			],
+			['date', 'units'],
+			[
+				['2024-01-01', '2024-02-01'],
+				[10, 12]
+			]
+		);
+		expect(toOption(grouped)).toMatchObject({
+			xAxis: { type: 'time', name: 'date（月ごと）' },
+			yAxis: { name: 'units（合計）' }
+		});
+		expect(describe(grouped)).toBe('折れ線グラフ: date（月ごと） × units（合計）');
+	});
+
 	it('maps a scatter spec to value pairs', () => {
 		const option = toOption(
 			spec(

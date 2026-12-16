@@ -90,6 +90,13 @@ pub enum Unrepresentable {
         /// Column index of the values (or of the categories for counts).
         column: usize,
     },
+    /// Summing the column means nothing (a price, a rate, an average...), so
+    /// it cannot be split into parts of a whole (ADR-0009).
+    #[error("column {column} cannot be summed")]
+    NotAdditive {
+        /// Column index.
+        column: usize,
+    },
     /// The built chart broke a `ChartSpec` invariant (for example, a sum
     /// overflowed to infinity).
     #[error("the chart data is invalid")]

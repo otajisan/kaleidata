@@ -38,6 +38,8 @@ export function reasonText(rejected: Rejected, schema: Schema): string {
 			return `${col()}が数値ではありません`;
 		case 'wrong_measure':
 			return `${col()}はこのグラフに使えない種類の列です`;
+		case 'not_additive':
+			return `${col()}は合計しても意味のない量（単価・率など）なので、円グラフにしません`;
 		case 'not_positive':
 			return `${col()}に負の値があるか、合計が 0 です`;
 		case 'unbound_channel':

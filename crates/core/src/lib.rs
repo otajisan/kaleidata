@@ -25,7 +25,10 @@ pub mod spec;
 pub mod table;
 pub mod text;
 
-pub use aggregate::{Grouped, Grouped2, cell_value, group_by, group_by2, sample_rows};
+pub use aggregate::{
+    Grouped, Grouped2, cell_value, group_by, group_by_time, group_by2, group_over_time,
+    is_additive, sample_rows, time_steps,
+};
 pub use analyze::{Analysis, InputFormat, analyze};
 pub use encoding::{DetectedEncoding, TextEncoding, detect_encoding};
 pub use error::{Error, Result};
@@ -35,7 +38,9 @@ pub use read::{Delimited, DelimitedOptions, Delimiter, RawTable, read_delimited,
 pub use rule::{Binding, ChartRule, Unrepresentable};
 pub use rules::{Evaluation, Rejected, basic_rules, evaluate};
 pub use schema::{ColumnProfile, DataType, MeasureType, Schema};
-pub use spec::{Aggregate, Channel, ChartData, ChartKind, ChartSpec, Encoding, SPEC_VERSION};
+pub use spec::{
+    Aggregate, Channel, ChartData, ChartKind, ChartSpec, Encoding, SPEC_VERSION, TimeUnit,
+};
 pub use table::{Column, Table, Value};
 pub use text::TextColumn;
 

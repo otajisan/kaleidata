@@ -2,10 +2,12 @@
 
 use std::time::Instant;
 
-use kaleidata_core::limits::MAX_SCATTER_POINTS;
+use std::fmt::Write as _;
+
+use kaleidata_core::limits::{MAX_LINE_POINTS, MAX_SCATTER_POINTS};
 use kaleidata_core::{
-    Aggregate, DelimitedOptions, Table, Unrepresentable, Value, group_by, group_by2, infer,
-    read_delimited, sample_rows,
+    Aggregate, DelimitedOptions, Table, TimeUnit, Unrepresentable, Value, group_by, group_by_time,
+    group_by2, group_over_time, infer, is_additive, read_delimited, sample_rows, time_steps,
 };
 use proptest::prelude::*;
 
@@ -190,4 +192,181 @@ proptest! {
         prop_assert!(sample.windows(2).all(|w| w[0] < w[1]));
         prop_assert!(sample.iter().all(|&r| r < rows));
     }
+}
+
+/// Every date from `start` (year, month, day) for `days` days, `YYYY-MM-DD`.
+fn dates(start: (u32, u32, u32), days: usize) -> Vec<String> {
+    let (mut y, mut m, mut d) = start;
+    let mut out = Vec::with_capacity(days);
+    for _ in 0..days {
+        out.push(format!("{y:04}-{m:02}-{d:02}"));
+        let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+        let month_days = match m {
+            2 if leap => 29,
+            2 => 28,
+            4 | 6 | 9 | 11 => 30,
+            _ => 31,
+        };
+        d += 1;
+        if d > month_days {
+            d = 1;
+            m += 1;
+            if m > 12 {
+                m = 1;
+                y += 1;
+            }
+        }
+    }
+    out
+}
+
+/// A `t,n` table with one row per time and `n` = 1 on every row.
+fn times(times: &[String]) -> Table {
+    let mut csv = String::from("t,n\n");
+    for t in times {
+        writeln!(csv, "{t},1").expect("string");
+    }
+    table(&csv)
+}
+
+#[test]
+fn a_single_day_is_not_grouped() {
+    let table = times(&dates((2024, 3, 5), 1));
+    let (grouped, unit) =
+        group_over_time(&table, 0, Some(1), Aggregate::Sum, MAX_LINE_POINTS).expect("groupable");
+    assert_eq!(unit, None);
+    assert_eq!(grouped.keys, [text("2024-03-05")]);
+}
+
+#[test]
+fn up_to_the_limit_every_date_is_a_point() {
+    let table = times(&dates((2020, 1, 1), MAX_LINE_POINTS));
+    let (grouped, unit) =
+        group_over_time(&table, 0, None, Aggregate::Count, MAX_LINE_POINTS).expect("groupable");
+    assert_eq!(unit, None);
+    assert_eq!(grouped.keys.len(), MAX_LINE_POINTS);
+}
+
+#[test]
+fn years_of_days_are_grouped_by_week_from_monday() {
+    // 2024-01-03 is a Wednesday; its week starts on Monday 2024-01-01.
+    let table = times(&dates((2024, 1, 3), MAX_LINE_POINTS + 1));
+    let (grouped, unit) =
+        group_over_time(&table, 0, Some(1), Aggregate::Sum, MAX_LINE_POINTS).expect("groupable");
+    assert_eq!(unit, Some(TimeUnit::Week));
+    assert_eq!(grouped.keys.first(), Some(&text("2024-01-01")));
+    assert_eq!(grouped.values.first(), Some(&Value::Number(5.0)));
+    assert_eq!(grouped.values.get(1), Some(&Value::Number(7.0)));
+    assert!(grouped.keys.len() <= MAX_LINE_POINTS);
+}
+
+#[test]
+fn decades_of_days_are_grouped_by_month_and_millennia_fail() {
+    // 60 years of days, 1950-01-15 to 2010-01-14: too many weeks, few
+    // enough months (1950-01 to 2010-01).
+    let daily = times(&dates((1950, 1, 15), 21_915));
+    let (grouped, unit) =
+        group_over_time(&daily, 0, None, Aggregate::Count, MAX_LINE_POINTS).expect("groupable");
+    assert_eq!(unit, Some(TimeUnit::Month));
+    assert_eq!(grouped.keys.first(), Some(&text("1950-01-01")));
+    assert_eq!(grouped.values.first(), Some(&Value::Number(17.0)));
+    assert_eq!(grouped.keys.len(), 721);
+
+    // One date per year for 2,100 years: too many months, too many years.
+    let mut csv = String::from("t\n");
+    for year in 1000..3100 {
+        writeln!(csv, "{year:04}-06-15").expect("string");
+    }
+    let yearly = table(&csv);
+    assert_eq!(
+        time_steps(&yearly, 0, TimeUnit::Year),
+        Ok(2_100),
+        "years from 1000 to 3099"
+    );
+    assert_eq!(
+        group_over_time(&yearly, 0, None, Aggregate::Count, MAX_LINE_POINTS),
+        Err(Unrepresentable::TooManyCategories {
+            column: 0,
+            limit: MAX_LINE_POINTS as u64,
+            actual: 2_100,
+        })
+    );
+}
+
+#[test]
+fn date_times_are_grouped_by_minute_hour_or_day() {
+    // A reading every 10 seconds for 6 hours: 2,160 times, 360 minutes.
+    let mut seconds = Vec::new();
+    for i in 0..2_160 {
+        let s = i * 10;
+        seconds.push(format!(
+            "2024-05-01T{:02}:{:02}:{:02}",
+            s / 3600,
+            s / 60 % 60,
+            s % 60
+        ));
+    }
+    let table = times(&seconds);
+    let (grouped, unit) =
+        group_over_time(&table, 0, Some(1), Aggregate::Sum, MAX_LINE_POINTS).expect("groupable");
+    assert_eq!(unit, Some(TimeUnit::Minute));
+    assert_eq!(grouped.keys.first(), Some(&text("2024-05-01T00:00:00")));
+    assert_eq!(grouped.values.first(), Some(&Value::Number(6.0)));
+    assert_eq!(grouped.keys.len(), 360);
+
+    // Days and longer steps give dates, not date-times.
+    let grouped =
+        group_by_time(&table, 0, TimeUnit::Month, None, Aggregate::Count).expect("groupable");
+    assert_eq!(grouped.keys, [text("2024-05-01")]);
+    assert_eq!(time_steps(&table, 0, TimeUnit::Hour), Ok(6));
+}
+
+#[test]
+fn missing_times_are_skipped_when_grouping_by_step() {
+    let monthly = table("t,n\n2024-01-01,1\n,5\n2024-02-10,2\n2024-02-20,3\n");
+    let grouped =
+        group_by_time(&monthly, 0, TimeUnit::Month, Some(1), Aggregate::Sum).expect("groupable");
+    assert_eq!(grouped.keys, [text("2024-01-01"), text("2024-02-01")]);
+    assert_eq!(grouped.values, [Value::Number(1.0), Value::Number(5.0)]);
+    assert_eq!(grouped.skipped, 1);
+    assert_eq!(time_steps(&monthly, 0, TimeUnit::Month), Ok(2));
+}
+
+#[test]
+fn only_time_columns_have_steps() {
+    assert_eq!(
+        time_steps(&sales(), 0, TimeUnit::Day),
+        Err(Unrepresentable::WrongMeasure { column: 0 })
+    );
+    assert_eq!(
+        time_steps(&sales(), 9, TimeUnit::Day),
+        Err(Unrepresentable::MissingColumn { column: 9 })
+    );
+}
+
+#[test]
+fn amounts_are_summed_and_prices_and_rates_averaged() {
+    let columns = table(concat!(
+        "units,price,unitPrice,conversion_rate,単価,達成率,Growth %,storage,share,weight,label\n",
+        "3,1.5,2,10,100,50,1,7,0.25,0.5,a\n",
+        "4,2.5,3,20,200,60,2,8,0.75,1.5,b\n",
+    ));
+    let additive: Vec<bool> = (0..11).map(|c| is_additive(&columns, c)).collect();
+    assert_eq!(
+        additive,
+        [
+            true,  // units
+            false, // price
+            false, // unitPrice
+            false, // conversion_rate
+            false, // 単価
+            false, // 達成率
+            false, // Growth %
+            true,  // storage: "age" only as part of a word
+            false, // share: fractions between 0 and 1
+            true,  // weight: goes above 1
+            false, // label: not numeric
+        ]
+    );
+    assert!(!is_additive(&columns, 99));
 }
