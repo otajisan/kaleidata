@@ -30,7 +30,16 @@ async function load(page: Page, path: string) {
 test('the gallery shows a card for every chart kind and draws visible ones', async ({ page }) => {
 	const { errors, violations } = await load(page, 'csv/sales.csv');
 	const cards = page.getByTestId('chart-card');
-	for (const kind of ['table', 'bar', 'line', 'scatter', 'pie', 'heatmap', 'histogram']) {
+	for (const kind of [
+		'table',
+		'bar',
+		'line',
+		'scatter',
+		'pie',
+		'heatmap',
+		'histogram',
+		'boxplot'
+	]) {
 		await expect(cards.and(page.locator(`[data-kind="${kind}"]`)).first()).toBeAttached();
 	}
 	await expect(cards.first().locator('table')).toBeVisible();
@@ -40,6 +49,9 @@ test('the gallery shows a card for every chart kind and draws visible ones', asy
 	const histogram = cards.and(page.locator('[data-kind="histogram"]')).first();
 	await histogram.scrollIntoViewIfNeeded();
 	await expect(histogram.locator('canvas')).toBeVisible();
+	const boxplot = cards.and(page.locator('[data-kind="boxplot"]')).first();
+	await boxplot.scrollIntoViewIfNeeded();
+	await expect(boxplot.locator('canvas')).toBeVisible();
 	expect(await violations()).toEqual([]);
 	expect(errors).toEqual([]);
 });

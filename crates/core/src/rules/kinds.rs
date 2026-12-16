@@ -1,5 +1,5 @@
-//! The basic chart rules: table, bar, line, scatter, pie, heatmap and
-//! histogram.
+//! The basic chart rules: table, bar, line, scatter, pie, heatmap,
+//! histogram and box plot.
 //!
 //! Each rule declares its conditions in a `Conditions` constant and builds
 //! its `ChartSpec` from aggregated or sampled data.
@@ -8,12 +8,14 @@ use super::conditions::{
     CATEGORICAL, ChannelCondition, Conditions, MAX_MISSING_RATIO, QUANTITATIVE, TEMPORAL,
 };
 use crate::aggregate::{
-    cell_value, group_by, group_by2, group_over_time, is_additive, sample_rows,
+    cell_value, group_by, group_by2, group_over_time, group_values, is_additive, sample_rows,
 };
+use crate::boxplot::box_stats;
 use crate::histogram::histogram;
 use crate::limits::{
-    MAX_BAR_CATEGORIES, MAX_HEATMAP_CATEGORIES, MAX_HISTOGRAM_BINS, MAX_LINE_POINTS,
-    MAX_PIE_SLICES, MAX_SCATTER_POINTS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MIN_HISTOGRAM_VALUES,
+    MAX_BAR_CATEGORIES, MAX_BOXPLOT_CATEGORIES, MAX_BOXPLOT_OUTLIERS, MAX_HEATMAP_CATEGORIES,
+    MAX_HISTOGRAM_BINS, MAX_LINE_POINTS, MAX_PIE_SLICES, MAX_SCATTER_POINTS, MAX_TABLE_COLUMNS,
+    MAX_TABLE_ROWS, MIN_BOXPLOT_ROWS, MIN_HISTOGRAM_VALUES,
 };
 use crate::rule::{Binding, ChartRule, Unrepresentable};
 use crate::schema::{MeasureType, Schema};
@@ -487,5 +489,95 @@ impl ChartRule for HistogramRule {
                     .collect(),
             ],
         ))
+    }
+}
+
+/// Quartiles, whiskers and outliers of a quantitative column per category
+/// (ADR-0011).
+pub struct BoxplotRule;
+
+impl BoxplotRule {
+    const CONDITIONS: Conditions = Conditions {
+        channels: &[
+            channel(Channel::X, CATEGORICAL, 2, MAX_BOXPLOT_CATEGORIES, false),
+            channel(Channel::Y, QUANTITATIVE, 2, u64::MAX, false),
+        ],
+        min_rows: MIN_BOXPLOT_ROWS,
+        symmetric: false,
+    };
+
+    /// Statistic of each `y` field after the category, in field order.
+    const STATISTICS: [Aggregate; 6] = [
+        Aggregate::LowerWhisker,
+        Aggregate::Q1,
+        Aggregate::Median,
+        Aggregate::Q3,
+        Aggregate::UpperWhisker,
+        Aggregate::Outlier,
+    ];
+}
+
+impl ChartRule for BoxplotRule {
+    fn kind(&self) -> ChartKind {
+        ChartKind::Boxplot
+    }
+
+    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
+        Self::CONDITIONS.candidates(schema)
+    }
+
+    /// One row per box (the five statistics, no outlier) followed by one row
+    /// per outlier of that box (the outlier only), so that every field keeps
+    /// one value per row.
+    fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
+        Self::CONDITIONS.check(&table.schema, binding)?;
+        let x = bound(binding, Channel::X)?;
+        let y = bound(binding, Channel::Y)?;
+        let grouped = group_values(table, x, y)?;
+        if grouped.keys.len() < 2 {
+            return Err(Unrepresentable::TooFewCategories {
+                column: x,
+                min: 2,
+                actual: grouped.keys.len() as u64,
+            });
+        }
+        let mut columns: [Vec<Value>; 7] = Default::default();
+        for (index, key) in grouped.keys.iter().enumerate() {
+            let stats = grouped
+                .group(index)
+                .and_then(|values| box_stats(values, MAX_BOXPLOT_OUTLIERS))
+                .ok_or(Unrepresentable::InvalidSpec)?;
+            let five = [stats.lower, stats.q1, stats.median, stats.q3, stats.upper];
+            columns[0].push(key.clone());
+            for (column, &v) in columns[1..6].iter_mut().zip(&five) {
+                if !v.is_finite() {
+                    return Err(Unrepresentable::InvalidSpec);
+                }
+                column.push(Value::Number(v));
+            }
+            columns[6].push(Value::Null);
+            for &outlier in &stats.outliers {
+                columns[0].push(key.clone());
+                for column in &mut columns[1..6] {
+                    column.push(Value::Null);
+                }
+                columns[6].push(Value::number(outlier));
+            }
+        }
+        let measure = table
+            .schema
+            .column(x)
+            .map_or(MeasureType::Nominal, |c| c.measure);
+        let value_name = name(table, y)?;
+        let mut encodings = vec![encoding(Channel::X, 0, measure)];
+        let mut fields = vec![name(table, x)?];
+        for (i, statistic) in Self::STATISTICS.into_iter().enumerate() {
+            encodings.push(Encoding {
+                aggregate: Some(statistic),
+                ..encoding(Channel::Y, i + 1, MeasureType::Quantitative)
+            });
+            fields.push(value_name.clone());
+        }
+        Ok(spec(ChartKind::Boxplot, encodings, fields, columns.into()))
     }
 }

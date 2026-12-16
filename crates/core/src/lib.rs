@@ -11,6 +11,7 @@
 
 pub mod aggregate;
 mod analyze;
+pub mod boxplot;
 mod date;
 mod encoding;
 mod error;
@@ -27,10 +28,11 @@ pub mod table;
 pub mod text;
 
 pub use aggregate::{
-    Grouped, Grouped2, cell_value, group_by, group_by_time, group_by2, group_over_time,
-    is_additive, sample_rows, time_steps,
+    Distributions, Grouped, Grouped2, cell_value, group_by, group_by_time, group_by2,
+    group_over_time, group_values, is_additive, sample_rows, time_steps,
 };
 pub use analyze::{Analysis, InputFormat, analyze};
+pub use boxplot::{BoxStats, box_stats, quantile};
 pub use encoding::{DetectedEncoding, TextEncoding, detect_encoding};
 pub use error::{Error, Result};
 pub use histogram::{Bins, histogram};

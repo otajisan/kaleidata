@@ -33,6 +33,9 @@ pub enum ChartKind {
     /// Histogram: row counts per equal-width bin of one quantitative column
     /// (ADR-0010).
     Histogram,
+    /// Box plot: quartiles, whiskers and outliers of a quantitative column per
+    /// category (ADR-0011).
+    Boxplot,
 }
 
 /// Visual channel that a column is mapped to.
@@ -54,7 +57,7 @@ pub enum Channel {
     Theta,
 }
 
-/// Aggregation applied to a field before plotting.
+/// Aggregation or statistic applied to a field before plotting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -69,6 +72,20 @@ pub enum Aggregate {
     Min,
     /// Maximum.
     Max,
+    /// First quartile (box plots, ADR-0011).
+    Q1,
+    /// Median (box plots, ADR-0011).
+    Median,
+    /// Third quartile (box plots, ADR-0011).
+    Q3,
+    /// Lower end of the whisker: the smallest value within 1.5 IQR below the
+    /// first quartile (box plots, ADR-0011).
+    LowerWhisker,
+    /// Upper end of the whisker: the largest value within 1.5 IQR above the
+    /// third quartile (box plots, ADR-0011).
+    UpperWhisker,
+    /// A value beyond the whiskers, one per row (box plots, ADR-0011).
+    Outlier,
 }
 
 /// Time step that temporal values were grouped by (ADR-0009). Each value of

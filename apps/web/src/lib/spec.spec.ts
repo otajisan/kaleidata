@@ -74,6 +74,29 @@ describe('isValidSpec', () => {
 		).toBe(false);
 	});
 
+	it('accepts a box plot only with every statistic', () => {
+		const statistics = ['lower_whisker', 'q1', 'median', 'q3', 'upper_whisker', 'outlier'] as const;
+		const box = (count: number) => ({
+			spec_version: SPEC_VERSION,
+			kind: 'boxplot',
+			encodings: [
+				{ channel: 'x', field: 0, measure: 'nominal' },
+				...statistics.slice(0, count).map((aggregate, i) => ({
+					channel: 'y',
+					field: i + 1,
+					measure: 'quantitative',
+					aggregate
+				}))
+			],
+			data: {
+				fields: Array.from({ length: 7 }, () => 'n'),
+				columns: [['a'], [1], [2], [3], [4], [5], [null]]
+			}
+		});
+		expect(isValidSpec(box(6))).toBe(true);
+		expect(isValidSpec(box(5))).toBe(false);
+	});
+
 	it('accepts a table with no encodings and no rows', () => {
 		expect(
 			isValidSpec({

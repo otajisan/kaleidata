@@ -5,8 +5,8 @@ set -euo pipefail
 
 # Gzipped bytes. The .wasm is fetched before the first file can be read, so
 # its size is start-up time (ADR-0001, ADR-0008). Raise the budget only on
-# purpose, and say why in the PR.
-budget=115000
+# purpose, and say why in the PR (last raised in ADR-0012).
+budget=130000
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 wasm="$root/apps/web/generated/wasm/kaleidata_wasm_bg.wasm"

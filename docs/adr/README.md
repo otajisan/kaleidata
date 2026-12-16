@@ -33,3 +33,5 @@ kaleidata の設計判断を記録する場所です。ライブラリの選定�
 | [0008](0008-wasm-size.md) | WASM のサイズは名前セクションを消して減らし、CI で上限を確かめる | Accepted |
 | [0009](0009-auto-aggregation.md) | 集計方法は列の性質から選び、折れ線の時間の粒度は点の数から選ぶ | Accepted |
 | [0010](0010-histogram.md) | ヒストグラムの bin は Sturges の規則ときりのよい幅で決め、範囲の終わりは x2 チャネルで渡す | Accepted |
+| [0011](0011-boxplot.md) | 箱ひげ図の統計量はコアで計算し、ChartSpec には箱の行と外れ値の行を並べて渡す | Accepted |
+| [0012](0012-wasm-size-budget.md) | WASM のサイズの上限を 130,000 B に上げる | Accepted |

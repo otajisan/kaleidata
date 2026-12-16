@@ -7,7 +7,8 @@ use std::fmt::Write as _;
 use kaleidata_core::limits::{MAX_LINE_POINTS, MAX_SCATTER_POINTS};
 use kaleidata_core::{
     Aggregate, DelimitedOptions, Table, TimeUnit, Unrepresentable, Value, group_by, group_by_time,
-    group_by2, group_over_time, infer, is_additive, read_delimited, sample_rows, time_steps,
+    group_by2, group_over_time, group_values, infer, is_additive, read_delimited, sample_rows,
+    time_steps,
 };
 use proptest::prelude::*;
 
@@ -419,5 +420,24 @@ fn a_burst_of_times_within_a_minute_is_not_a_line() {
             min: 2,
             actual: 1,
         })
+    );
+}
+
+#[test]
+fn values_are_grouped_and_sorted_without_missing_ones() {
+    let grouped =
+        group_values(&table("c,n\nb,3\na,2.5\nb,-1\n,4\na,\nb,3\nc,\n"), 0, 1).expect("numeric");
+    assert_eq!(
+        grouped.keys,
+        [Value::Text("a".into()), Value::Text("b".into())]
+    );
+    assert_eq!(grouped.values, [2.5, -1.0, 3.0, 3.0]);
+    assert_eq!(grouped.ends, [1, 4]);
+    assert_eq!(grouped.group(0), Some(&[2.5][..]));
+    assert_eq!(grouped.group(1), Some(&[-1.0, 3.0, 3.0][..]));
+    assert_eq!(grouped.group(2), None);
+    assert_eq!(
+        group_values(&table("c,n\na,x\nb,y\n"), 0, 1),
+        Err(Unrepresentable::NotNumeric { column: 1 })
     );
 }

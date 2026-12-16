@@ -24,6 +24,8 @@ pub fn base_score(kind: ChartKind) -> Option<f64> {
         ChartKind::Bar | ChartKind::Line | ChartKind::Scatter => Some(1.0),
         // One column on its own says less than a relation between two (ADR-0010).
         ChartKind::Histogram => Some(0.9),
+        // Five numbers per category take longer to read than one bar (ADR-0011).
+        ChartKind::Boxplot => Some(0.9),
         ChartKind::Heatmap => Some(0.8),
         ChartKind::Pie => Some(0.7),
         ChartKind::Table => None,
@@ -34,7 +36,7 @@ pub fn base_score(kind: ChartKind) -> Option<f64> {
 /// kind, as an inclusive range.
 fn readable_categories(kind: ChartKind) -> Option<(u64, u64)> {
     match kind {
-        ChartKind::Bar => Some((3, 12)),
+        ChartKind::Bar | ChartKind::Boxplot => Some((3, 12)),
         ChartKind::Pie => Some((2, 6)),
         ChartKind::Heatmap => Some((3, 20)),
         ChartKind::Table | ChartKind::Line | ChartKind::Scatter | ChartKind::Histogram => None,
@@ -47,7 +49,8 @@ fn value_channel(kind: ChartKind) -> Option<Channel> {
         ChartKind::Bar | ChartKind::Line | ChartKind::Histogram => Some(Channel::Y),
         ChartKind::Pie => Some(Channel::Theta),
         ChartKind::Heatmap => Some(Channel::Color),
-        ChartKind::Table | ChartKind::Scatter => None,
+        // A box plot's `y` fields are several statistics, not one amount.
+        ChartKind::Table | ChartKind::Scatter | ChartKind::Boxplot => None,
     }
 }
 

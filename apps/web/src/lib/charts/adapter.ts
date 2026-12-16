@@ -10,6 +10,7 @@
 
 import type {
 	BarSeriesOption,
+	BoxplotSeriesOption,
 	HeatmapSeriesOption,
 	LineSeriesOption,
 	PieSeriesOption,
@@ -21,11 +22,13 @@ import type {
 	VisualMapComponentOption
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
+import { BOXPLOT_STATISTICS } from '../spec';
 import type { Aggregate, Channel, ChartKind, ChartSpec, TimeUnit, Value } from '../spec';
 
 /** ECharts option made only of the parts registered in `echarts.ts`. */
 export type ChartOption = ComposeOption<
 	| BarSeriesOption
+	| BoxplotSeriesOption
 	| LineSeriesOption
 	| ScatterSeriesOption
 	| PieSeriesOption
@@ -42,7 +45,8 @@ export const KIND_LABELS: Record<ChartKind, string> = {
 	scatter: '散布図',
 	pie: '円グラフ',
 	heatmap: 'ヒートマップ',
-	histogram: 'ヒストグラム'
+	histogram: 'ヒストグラム',
+	boxplot: '箱ひげ図'
 };
 
 const AGGREGATE_LABELS: Record<Aggregate, string> = {
@@ -50,7 +54,13 @@ const AGGREGATE_LABELS: Record<Aggregate, string> = {
 	sum: '合計',
 	mean: '平均',
 	min: '最小',
-	max: '最大'
+	max: '最大',
+	q1: '第 1 四分位',
+	median: '中央値',
+	q3: '第 3 四分位',
+	lower_whisker: 'ひげの下端',
+	upper_whisker: 'ひげの上端',
+	outlier: '外れ値'
 };
 
 const TIME_UNIT_LABELS: Record<TimeUnit, string> = {
@@ -115,6 +125,8 @@ export function describe(spec: ChartSpec): string {
 			return `${kind}: ${fieldName(spec, 'x')} × ${fieldName(spec, 'y')}（件数）`;
 		case 'histogram':
 			return `${kind}: ${fieldName(spec, 'x')}（件数）`;
+		case 'boxplot':
+			return `${kind}: ${fieldName(spec, 'x')} × ${statisticName(spec)}`;
 		default:
 			return `${kind}: ${measureName(spec, 'x')} × ${measureName(spec, 'y')}`;
 	}
@@ -288,6 +300,54 @@ function histogram(spec: ChartSpec): ChartOption {
 	};
 }
 
+/** The `y` field that carries `statistic` (box plots, ADR-0011). */
+function statistic(spec: ChartSpec, statistic: Aggregate): Value[] {
+	const encoding = spec.encodings.find((e) => e.channel === 'y' && e.aggregate === statistic);
+	return encoding ? (spec.data.columns[encoding.field] ?? []) : [];
+}
+
+/** Name of the column a box plot summarises. */
+function statisticName(spec: ChartSpec): string {
+	const encoding = spec.encodings.find((e) => e.channel === 'y' && e.aggregate === 'median');
+	return encoding ? (spec.data.fields[encoding.field] ?? '') : '';
+}
+
+/**
+ * One box per category and the outliers as points. Rows with a median are
+ * boxes; rows with an outlier are points of the box with the same category.
+ */
+function boxplot(spec: ChartSpec): ChartOption {
+	const keys = column(spec, 'x');
+	const [lower, q1, median, q3, upper, outlier] = BOXPLOT_STATISTICS.map((s) => statistic(spec, s));
+	const names: string[] = [];
+	const boxes: number[][] = [];
+	keys.forEach((key, i) => {
+		const five = [lower, q1, median, q3, upper].map((c) => numeric(c?.[i] ?? null));
+		// Outlier rows have no statistics; a box needs all five.
+		if (five.some((v) => v === null)) return;
+		names.push(label(key));
+		boxes.push(five as number[]);
+	});
+	const index = new Map(names.map((name, i) => [name, i]));
+	const points: [number, number][] = [];
+	keys.forEach((key, i) => {
+		const value = numeric(outlier?.[i] ?? null);
+		const box = index.get(label(key));
+		if (value !== null && box !== undefined) points.push([box, value]);
+	});
+	const name = statisticName(spec);
+	return {
+		...base,
+		tooltip: tooltip('item'),
+		xAxis: { type: 'category', name: fieldName(spec, 'x'), data: names },
+		yAxis: { type: 'value', name, scale: true },
+		series: [
+			{ type: 'boxplot', name, data: boxes },
+			{ type: 'scatter', name: AGGREGATE_LABELS.outlier, data: points, symbolSize: 5 }
+		]
+	};
+}
+
 /**
  * Builds the ECharts option for a validated spec, or `null` for a table
  * (tables are rendered as HTML tables, not by ECharts).
@@ -308,5 +368,7 @@ export function toOption(spec: ChartSpec): ChartOption | null {
 			return heatmap(spec);
 		case 'histogram':
 			return histogram(spec);
+		case 'boxplot':
+			return boxplot(spec);
 	}
 }
