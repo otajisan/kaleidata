@@ -56,7 +56,13 @@ fn missing_factor(binding: &Binding, schema: &Schema) -> f64 {
         .values()
         .filter_map(|&column| schema.column(column))
         .fold((0.0, 0.0), |(sum, count), profile| {
-            (sum + profile.missing_ratio.clamp(0.0, 1.0), count + 1.0)
+            // A NaN ratio would make the score NaN, which sorts first.
+            let ratio = if profile.missing_ratio.is_nan() {
+                0.0
+            } else {
+                profile.missing_ratio.clamp(0.0, 1.0)
+            };
+            (sum + ratio, count + 1.0)
         });
     if count == 0.0 { 1.0 } else { 1.0 - sum / count }
 }
@@ -136,9 +142,19 @@ fn correlation(spec: &ChartSpec) -> f64 {
         return 0.0;
     }
     let (mean_x, mean_y) = (sum_x / n, sum_y / n);
+    // Scale the deviations to at most 1 before squaring, so that tiny or huge
+    // values neither underflow nor overflow; r does not depend on the scale.
+    let (mut scale_x, mut scale_y) = (0.0_f64, 0.0_f64);
+    for (x, y) in pairs() {
+        scale_x = scale_x.max((x - mean_x).abs());
+        scale_y = scale_y.max((y - mean_y).abs());
+    }
+    if scale_x == 0.0 || scale_y == 0.0 {
+        return 0.0;
+    }
     let (mut sxy, mut sxx, mut syy) = (0.0, 0.0, 0.0);
     for (x, y) in pairs() {
-        let (dx, dy) = (x - mean_x, y - mean_y);
+        let (dx, dy) = ((x - mean_x) / scale_x, (y - mean_y) / scale_y);
         sxy += dx * dy;
         sxx += dx * dx;
         syy += dy * dy;
@@ -392,6 +408,24 @@ mod tests {
         approx(score(&none, &binding, &schema), 0.5);
         let (flat, binding) = scatter(&[1.0, 2.0, 3.0], &[5.0, 5.0, 5.0]);
         approx(score(&flat, &binding, &schema), FLAT_FACTOR);
+    }
+
+    #[test]
+    fn correlation_survives_tiny_and_huge_values() {
+        let (tiny, _) = scatter(&[1e-200, 2e-200, 3e-200], &[2e-200, 4e-200, 6e-200]);
+        assert!((correlation(&tiny) - 1.0).abs() < 1e-9);
+        let (huge, _) = scatter(&[1e160, 2e160, 3e160], &[3e160, 2e160, 1e160]);
+        assert!((correlation(&huge) + 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_nan_missing_ratio_counts_as_none() {
+        let schema = schema(vec![
+            profile(MeasureType::Nominal, 5, f64::NAN),
+            profile(MeasureType::Quantitative, 5, 0.0),
+        ]);
+        let (spec, binding) = bar(&[1.0, 2.0]);
+        approx(score(&spec, &binding, &schema), 1.0);
     }
 
     #[test]
