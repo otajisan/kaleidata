@@ -76,13 +76,44 @@ fn sales_gives_every_basic_kind() {
     }
 }
 
+/// Kind and field names of each spec, in gallery order.
+fn gallery(evaluation: &Evaluation) -> Vec<String> {
+    evaluation
+        .specs
+        .iter()
+        .map(|s| format!("{:?} {}", s.kind, s.data.fields.join(",")))
+        .collect()
+}
+
 #[test]
-fn specs_are_ordered_by_kind() {
+fn sales_gallery_order() {
     let evaluation = evaluate(&sales(), 7);
-    let kinds: Vec<ChartKind> = evaluation.specs.iter().map(|s| s.kind).collect();
-    let mut sorted = kinds.clone();
-    sorted.sort();
-    assert_eq!(kinds, sorted);
+    // Pinned on purpose: change it only together with ADR-0007's factors.
+    // The table leads; kinds alternate (KIND_DECAY); a line of counts that are
+    // all 1 per date is flat and sinks.
+    assert_eq!(
+        gallery(&evaluation),
+        [
+            "Table region,product,units,price,date",
+            "Bar region,units",
+            "Line date,units",
+            "Bar region,price",
+            "Line date,price",
+            "Scatter units,price",
+            "Pie region,units",
+            "Bar region,count",
+            "Pie region,price",
+            "Bar product,units",
+            "Pie region,count",
+            "Bar product,price",
+            "Pie product,units",
+            "Pie product,price",
+            "Heatmap region,product,count",
+            "Line date,count",
+            "Bar product,count",
+            "Pie product,count",
+        ]
+    );
 }
 
 #[test]
