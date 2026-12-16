@@ -116,8 +116,10 @@ pub fn time_steps(table: &Table, key: usize, unit: TimeUnit) -> Result<u64, Unre
 ///
 /// # Errors
 ///
-/// As [`group_by_time`], and [`Unrepresentable::TooManyCategories`] if even
-/// years give more than `max_points` steps.
+/// As [`group_by_time`], [`Unrepresentable::TooManyCategories`] if even
+/// years give more than `max_points` steps, and
+/// [`Unrepresentable::TooFewCategories`] if that finest step gives a single
+/// point.
 pub fn group_over_time(
     table: &Table,
     key: usize,
@@ -138,7 +140,8 @@ pub fn group_over_time(
     };
     let distinct = table.schema.column(key).map_or(u64::MAX, |c| c.cardinality);
     if distinct <= max_points as u64 {
-        // The cardinality may be an estimate, so the result is checked too.
+        // The cardinality is an exact count today; checking the result keeps
+        // this right if it ever becomes an estimate.
         let grouped = group_by(table, key, value, aggregate)?;
         if grouped.keys.len() <= max_points {
             return Ok((grouped, None));
@@ -148,6 +151,15 @@ pub fn group_over_time(
     for &unit in units {
         steps = time_steps(table, key, unit)?;
         if steps <= max_points as u64 {
+            // Coarser steps give no more points, so a line of one point is
+            // not drawn at all.
+            if steps < 2 {
+                return Err(Unrepresentable::TooFewCategories {
+                    column: key,
+                    min: 2,
+                    actual: steps,
+                });
+            }
             let grouped = group_by_time(table, key, unit, value, aggregate)?;
             return Ok((grouped, Some(unit)));
         }
@@ -213,8 +225,10 @@ fn named_like_an_average(name: &str) -> bool {
         return true;
     }
     // ASCII words: split at anything that is not an ASCII letter or digit,
-    // and where a lower-case letter is followed by an upper-case one
-    // ("unitPrice" gives "unit" and "Price"). Plain loops keep the WASM small.
+    // where a lower-case letter is followed by an upper-case one ("unitPrice"),
+    // before the last capital of a run followed by a lower-case letter
+    // ("USDPrice"), and between letters and digits ("price2024"). Plain loops
+    // keep the WASM small.
     let mut start = 0;
     for end in 0..=bytes.len() {
         let boundary = match (
@@ -223,7 +237,13 @@ fn named_like_an_average(name: &str) -> bool {
         ) {
             (_, None) => true,
             (_, Some(b)) if !b.is_ascii_alphanumeric() => true,
-            (Some(a), Some(b)) => a.is_ascii_lowercase() && b.is_ascii_uppercase(),
+            (Some(a), Some(b)) => {
+                let next_lower = bytes.get(end + 1).is_some_and(u8::is_ascii_lowercase);
+                (a.is_ascii_lowercase() && b.is_ascii_uppercase())
+                    || (a.is_ascii_uppercase() && b.is_ascii_uppercase() && next_lower)
+                    || (a.is_ascii_alphabetic() && b.is_ascii_digit())
+                    || (a.is_ascii_digit() && b.is_ascii_alphabetic())
+            }
             (None, Some(_)) => false,
         };
         if !boundary {

@@ -347,11 +347,12 @@ fn only_time_columns_have_steps() {
 #[test]
 fn amounts_are_summed_and_prices_and_rates_averaged() {
     let columns = table(concat!(
-        "units,price,unitPrice,conversion_rate,単価,達成率,Growth %,storage,share,weight,label\n",
-        "3,1.5,2,10,100,50,1,7,0.25,0.5,a\n",
-        "4,2.5,3,20,200,60,2,8,0.75,1.5,b\n",
+        "units,price,unitPrice,conversion_rate,単価,達成率,Growth %,storage,share,weight,label,",
+        "USDPrice,price2024,TEMP_C,APIUsage\n",
+        "3,1.5,2,10,100,50,1,7,0.25,0.5,a,3,4,5,6\n",
+        "4,2.5,3,20,200,60,2,8,0.75,1.5,b,4,5,6,7\n",
     ));
-    let additive: Vec<bool> = (0..11).map(|c| is_additive(&columns, c)).collect();
+    let additive: Vec<bool> = (0..15).map(|c| is_additive(&columns, c)).collect();
     assert_eq!(
         additive,
         [
@@ -366,7 +367,57 @@ fn amounts_are_summed_and_prices_and_rates_averaged() {
             false, // share: fractions between 0 and 1
             true,  // weight: goes above 1
             false, // label: not numeric
+            false, // USDPrice
+            false, // price2024
+            false, // TEMP_C
+            true,  // APIUsage: "API" and "Usage", no "age" word
         ]
     );
     assert!(!is_additive(&columns, 99));
+}
+
+#[test]
+fn steps_start_on_monday_before_1970_and_across_years() {
+    // 1969-12-28 is a Sunday, 1969-12-29 a Monday, 1970-01-01 a Thursday.
+    let weeks = table("t\n1969-12-28\n1969-12-29\n1970-01-01\n1970-01-04\n1970-01-05\n");
+    let grouped = group_by_time(&weeks, 0, TimeUnit::Week, None, Aggregate::Count).expect("ok");
+    assert_eq!(
+        grouped.keys,
+        [text("1969-12-22"), text("1969-12-29"), text("1970-01-05")]
+    );
+    assert_eq!(
+        grouped.values,
+        [Value::Number(1.0), Value::Number(3.0), Value::Number(1.0)]
+    );
+    assert_eq!(time_steps(&weeks, 0, TimeUnit::Week), Ok(3));
+    assert_eq!(time_steps(&weeks, 0, TimeUnit::Month), Ok(2));
+    assert_eq!(time_steps(&weeks, 0, TimeUnit::Year), Ok(2));
+
+    // Before 1970, minutes and hours round down, not toward zero.
+    let early = table("t\n1969-12-31T23:59:30\n1969-12-31T23:00:01\n");
+    let grouped = group_by_time(&early, 0, TimeUnit::Minute, None, Aggregate::Count).expect("ok");
+    assert_eq!(
+        grouped.keys,
+        [text("1969-12-31T23:00:00"), text("1969-12-31T23:59:00")]
+    );
+    let grouped = group_by_time(&early, 0, TimeUnit::Hour, None, Aggregate::Count).expect("ok");
+    assert_eq!(grouped.keys, [text("1969-12-31T23:00:00")]);
+}
+
+#[test]
+fn a_burst_of_times_within_a_minute_is_not_a_line() {
+    let mut csv = String::from("t\n");
+    for ms in 0..MAX_LINE_POINTS + 1 {
+        writeln!(csv, "2024-05-01T12:00:{:02}.{:03}", ms / 1000, ms % 1000).expect("string");
+    }
+    let burst = table(&csv);
+    assert!(burst.schema.columns[0].cardinality > MAX_LINE_POINTS as u64);
+    assert_eq!(
+        group_over_time(&burst, 0, None, Aggregate::Count, MAX_LINE_POINTS),
+        Err(Unrepresentable::TooFewCategories {
+            column: 0,
+            min: 2,
+            actual: 1,
+        })
+    );
 }
