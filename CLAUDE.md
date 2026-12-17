@@ -80,6 +80,7 @@ kaleidata/
 │     ├─ licenses-plugin.ts # 同梱ソフトウェアのライセンスを licenses.txt に出す Vite プラグイン
 │     ├─ viewer-plugin.ts  # ビューアーを 1 つのスクリプトにして virtual:viewer で渡す Vite プラグイン
 │     └─ generated/wasm/   # pnpm build:wasm の出力（git 管理外。#wasm で import）
+├─ Dockerfile              # 単一バイナリだけのイメージ。ビルド済みの dist/<arch>/kaleidata を使う
 ├─ scripts/                # build-wasm.sh など
 ├─ fixtures/               # テスト用サンプルデータ（M1 で作る。業務データ・個人情報は入れない。合成データのみ）
 ├─ docs/
@@ -139,6 +140,8 @@ PR を出す前に、Rust と Web の lint・テストがすべて通ること�
 CI（`.github/workflows/ci.yml`）は、`wasm` ジョブでバインディングを 1 回だけ作り（サイズの上限も確かめる）、`lint` / `typecheck` / `test` / `browser` の各ジョブに渡す。`wasm` を含む 5 つのジョブ名と `identity` は `main` のルールセットの必須チェックなので、名前を変えない（`wasm` が失敗すると他のジョブは skipped になり、skipped は成功として扱われるため、`wasm` も必須にする）。
 
 公式サイトの公開（`.github/workflows/deploy.yml`）は `v*` タグと手動実行だけで動かす。Cloudflare のシークレットは `production` environment にだけ置き、公開するステップだけに渡す（`docs/deploy.md`）。WASM のビルド手順は `.github/actions/build-wasm` にまとめ、ワークフローから共通で使う。
+
+リリース（`.github/workflows/release.yml`）は `v*` タグで動く。各 OS のバイナリ・静的ファイル・Docker イメージを作り、イメージに e2e を流してから、GitHub Release の下書きと GHCR への push まで行う。下書きは人が確かめて公開する。手動で実行すると、何も公開せずにビルドとテストだけを行う。CI の `selfhost` ジョブは、PR ごとに Docker イメージ（中身は単一バイナリ）へ e2e を流す。
 
 ## コーディング規約
 

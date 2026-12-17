@@ -175,3 +175,57 @@ jobs:
       - run: pnpm test:e2e:cloudflare
         env:
           CI: true
+
+  # What people host themselves: the binary, in the image that is released.
+  selfhost:
+    needs: wasm
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wasm-bindings
+          path: apps/web/generated/
+
+      - run: pnpm --filter @kaleidata/web build
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-unknown-linux-musl
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build the binary
+        env:
+          KALEIDATA_REQUIRE_WEB: '1'
+        run: |
+          cargo build --release --locked -p kaleidata-cli --target x86_64-unknown-linux-musl
+          mkdir -p dist/amd64
+          cp target/x86_64-unknown-linux-musl/release/kaleidata dist/amd64/
+
+      - name: Build the image
+        run: docker build -t kaleidata:e2e .
+
+      - name: Install Playwright browser
+        run: pnpm --filter @kaleidata/web exec playwright install --with-deps chromium
+
+      - name: Test the image
+        env:
+          CI: true
+          BASE_URL: http://127.0.0.1:8791
+          E2E_SERVER: docker run --rm --read-only --cap-drop ALL -p 127.0.0.1:8791:8080 kaleidata:e2e
+        run: pnpm test:e2e
