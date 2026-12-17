@@ -188,6 +188,7 @@ test('a file with 100 columns loads and scrolls without freezing the UI', async 
 
 	// Scroll through the whole gallery in screen-sized steps, letting the
 	// cards in view draw, as a user skimming it would.
+	await expect(page.getByTestId('gallery')).toHaveAttribute('aria-busy', 'false');
 	const cards = page.getByTestId('chart-card');
 	const count = await cards.count();
 	expect(count).toBeGreaterThan(100);

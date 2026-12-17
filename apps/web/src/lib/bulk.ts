@@ -5,6 +5,7 @@
 
 import { Zip, ZipDeflate, ZipPassThrough } from 'fflate';
 import type { SavedChart } from '../viewer/payload';
+import { breathe } from './breathe';
 import { renderImage } from './charts/render';
 import type { ChartTheme } from './charts/themes';
 import { chartFileName, specJson } from './export';
@@ -30,21 +31,6 @@ export interface BulkResult {
 	tables: number;
 	/** Charts left out because drawing them failed. */
 	failed: number;
-}
-
-/**
- * Lets the page handle events and draw. Not `setTimeout`, which browsers slow
- * down to one call a second in a background tab.
- */
-function breathe(): Promise<void> {
-	return new Promise((resolve) => {
-		const { port1, port2 } = new MessageChannel();
-		port1.onmessage = () => {
-			port1.close();
-			resolve();
-		};
-		port2.postMessage(null);
-	});
 }
 
 /** A zip file that is built one entry at a time. */
