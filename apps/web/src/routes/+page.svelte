@@ -50,6 +50,7 @@
 		import('../lib/charts/echarts').catch(() => {});
 		import('../lib/charts/render').catch(() => {});
 		import('../lib/html').catch(() => {});
+		import('../lib/bulk').catch(() => {});
 		return () => client.terminate();
 	});
 

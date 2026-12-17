@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { statSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 /** Rows in the generated file. M1 requires 100,000 rows not to freeze the UI. */
@@ -209,4 +209,24 @@ test('a file with 100 columns loads and scrolls without freezing the UI', async 
 			`cards=${count} steps=${steps} longTasks=${tasks.length} longest=${Math.round(longest)}ms`
 	);
 	expect(longest).toBeLessThan(MAX_LONG_TASK_MS);
+
+	// Save all of them at once (ADR-0023), in every format.
+	const bulk = page.getByTestId('bulk-save');
+	for (const format of ['png', 'svg', 'json', 'html']) {
+		await bulk.getByLabel('形式').selectOption(format);
+		const start = await page.evaluate(() => performance.now());
+		const download = page.waitForEvent('download', { timeout: 120_000 });
+		await bulk.getByRole('button', { name: 'まとめて保存' }).click();
+		const file = await download;
+		await expect(page.getByTestId('bulk-message')).toContainText('件を保存しました');
+		const took = (await page.evaluate(() => performance.now())) - start;
+		const bytes = statSync(await file.path()).size;
+		const saving = await longTasksSince(page, start);
+		const worst = Math.max(0, ...saving);
+		console.log(
+			`bulk=${format} cards=${count} bytes=${bytes} took=${Math.round(took)}ms ` +
+				`longTasks=${saving.length} longest=${Math.round(worst)}ms`
+		);
+		expect(worst).toBeLessThan(MAX_LONG_TASK_MS);
+	}
 });
