@@ -24,15 +24,24 @@
 	let saveFailed = $state(false);
 
 	// The spec passed isValidSpec, so these should not throw; if they do, only
-	// this card shows a failure.
-	const built = $derived.by((): { title: string; option: ChartOption | null; ok: boolean } => {
+	// this card shows a failure. The title is cheap and needed at once; the
+	// option walks the chart's data, so it is built only when the card is
+	// first drawn (a wide file gives hundreds of cards, #55).
+	const titled = $derived.by((): { title: string; ok: boolean } => {
 		try {
-			return { title: describe(spec), option: toOption(spec), ok: true };
+			return { title: describe(spec), ok: true };
 		} catch {
-			return { title: KIND_LABELS[spec.kind], option: null, ok: false };
+			return { title: KIND_LABELS[spec.kind], ok: false };
 		}
 	});
-	const title = $derived(built.title);
+	const title = $derived(titled.title);
+	let cached: { spec: ChartSpec; option: ChartOption | null } | null = null;
+
+	/** The ECharts option of the spec, built once per spec; `null` for a table. */
+	function optionOf(spec: ChartSpec): ChartOption | null {
+		if (cached?.spec !== spec) cached = { spec, option: toOption(spec) };
+		return cached.option;
+	}
 
 	onMount(() => {
 		if (!card) return;
@@ -49,9 +58,16 @@
 	// Draw while visible; dispose on leaving or when the spec changes.
 	$effect(() => {
 		const host = canvasHost;
-		const option = built.option;
-		failed = !built.ok;
-		if (!visible || !host || !option) return;
+		failed = !titled.ok;
+		if (!visible || !host || failed) return;
+		let option: ChartOption | null;
+		try {
+			option = optionOf(spec);
+		} catch {
+			failed = true;
+			return;
+		}
+		if (!option) return;
 		let disposed = false;
 		let dispose = () => {};
 		import('../charts/echarts')

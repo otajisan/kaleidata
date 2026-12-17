@@ -114,3 +114,89 @@ test('a 100,000-row file loads without freezing the UI', async ({ page }) => {
 	);
 	expect(longest).toBeLessThan(MAX_LONG_TASK_MS);
 });
+
+/** Columns and rows of the generated wide file (#55). */
+const WIDE_COLUMNS = 100;
+const WIDE_ROWS = 10_000;
+
+/**
+ * Builds a synthetic CSV with WIDE_COLUMNS columns: a date, then categories
+ * (3 to 40 values) and numbers (integers and decimals) in turn. Every pair
+ * of columns gives candidates, so this exercises the candidate caps
+ * (ADR-0016) rather than the row count. Generated here, as above.
+ */
+function wideCsv(columns: number, rows: number): Buffer {
+	let state = 54321;
+	const next = () => {
+		state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+		return state / 2 ** 32;
+	};
+	const kinds = Array.from({ length: columns - 1 }, (_, i) => i % 3);
+	const header = ['date', ...kinds.map((kind, i) => `${['cat', 'int', 'num'][kind]}${i + 1}`)];
+	const start = Date.UTC(2020, 0, 1);
+	const lines = [header.join(',')];
+	for (let row = 0; row < rows; row++) {
+		const cells = [new Date(start + Math.floor(row / 10) * 86_400_000).toISOString().slice(0, 10)];
+		kinds.forEach((kind, i) => {
+			if (kind === 0) cells.push(`k${Math.floor(next() * (3 + (i % 38)))}`);
+			else if (kind === 1) cells.push(String(Math.floor(next() * 1000)));
+			else cells.push((next() * 100 - 20).toFixed(3));
+		});
+		lines.push(cells.join(','));
+	}
+	return Buffer.from(lines.join('\n') + '\n');
+}
+
+test('a file with 100 columns loads and scrolls without freezing the UI', async ({ page }) => {
+	test.setTimeout(180_000);
+	await observeLongTasks(page);
+	await page.goto('/');
+	await expect(page.getByTestId('core-status')).toHaveText(/^kaleidata-core /);
+	await page.waitForLoadState('networkidle');
+	const csv = wideCsv(WIDE_COLUMNS, WIDE_ROWS);
+	const path = test.info().outputPath('wide.csv');
+	writeFileSync(path, csv);
+
+	const since = await page.evaluate(() => performance.now());
+	await page.getByTestId('file-input').setInputFiles(path);
+	await expect(page.getByTestId('load-summary')).toContainText(`${WIDE_ROWS} 行`, {
+		timeout: 60_000
+	});
+	const loaded = await page.evaluate(() => performance.now());
+
+	// The UI answers while the gallery is up: the rejected list opens.
+	const list = page.getByTestId('rejected-list');
+	await list.locator('summary').click();
+	await expect(list.getByTestId('rejected-group').first()).toBeVisible();
+	await list.locator('summary').click();
+
+	// Scroll through the whole gallery in screen-sized steps, letting the
+	// cards in view draw, as a user skimming it would.
+	const cards = page.getByTestId('chart-card');
+	const count = await cards.count();
+	expect(count).toBeGreaterThan(100);
+	const height = await page.evaluate(() => document.documentElement.scrollHeight);
+	const step = await page.evaluate(() => window.innerHeight);
+	let steps = 0;
+	for (let y = 0; y < height; y += step) {
+		await page.evaluate((y) => window.scrollTo(0, y), y);
+		await page.evaluate(
+			() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
+		);
+		steps++;
+	}
+	const last = cards.last();
+	await last.scrollIntoViewIfNeeded();
+	await expect(last.locator('canvas, table').first()).toBeVisible({ timeout: 30_000 });
+	const scrolled = await page.evaluate(() => performance.now());
+
+	// Timings for the PR and CI logs. Synthetic data only.
+	const tasks = await longTasksSince(page, since);
+	const longest = Math.max(0, ...tasks);
+	console.log(
+		`columns=${WIDE_COLUMNS} rows=${WIDE_ROWS} bytes=${csv.length} ` +
+			`load=${Math.round(loaded - since)}ms scroll=${Math.round(scrolled - loaded)}ms ` +
+			`cards=${count} steps=${steps} longTasks=${tasks.length} longest=${Math.round(longest)}ms`
+	);
+	expect(longest).toBeLessThan(MAX_LONG_TASK_MS);
+});
