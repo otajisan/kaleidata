@@ -4,7 +4,7 @@
 use crate::limits::{MAX_CANDIDATES_PER_KIND, MAX_LISTING_STEPS, MAX_OMITTED_COUNT};
 use crate::rule::{Binding, Candidates, Unrepresentable};
 use crate::schema::{ColumnProfile, MeasureType, Schema};
-use crate::spec::Channel;
+use crate::spec::{Aggregate, Channel};
 
 /// What a channel needs from the column bound to it.
 #[derive(Debug, Clone, Copy)]
@@ -30,6 +30,9 @@ pub struct Conditions {
     pub channels: &'static [ChannelCondition],
     /// Fewest rows.
     pub min_rows: u64,
+    /// Aggregates a binding may ask for (ADR-0020); empty for charts that do
+    /// not aggregate a value column.
+    pub aggregates: &'static [Aggregate],
     /// True if swapping the first two channels gives the same chart (only
     /// the binding with the lower column first is listed).
     pub symmetric: bool,
@@ -152,7 +155,8 @@ impl Conditions {
 
     /// Checks the schema-level conditions of a binding: row count, and the
     /// measure, cardinality and missing ratio of every bound column, in
-    /// channel order.
+    /// channel order. Also that the aggregate is allowed and that no column is
+    /// used twice, which candidates satisfy but an edited binding may not.
     pub fn check(&self, schema: &Schema, binding: &Binding) -> Result<(), Unrepresentable> {
         if schema.row_count < self.min_rows {
             return Err(Unrepresentable::NotEnoughRows {
@@ -173,6 +177,17 @@ impl Conditions {
                 .column(column)
                 .ok_or(Unrepresentable::MissingColumn { column })?;
             check_channel(condition, column, profile)?;
+        }
+        if let Some(aggregate) = binding.aggregate
+            && !self.aggregates.contains(&aggregate)
+        {
+            return Err(Unrepresentable::UnsupportedAggregate { aggregate });
+        }
+        let columns: Vec<usize> = binding.channels.values().copied().collect();
+        for (index, &column) in columns.iter().enumerate() {
+            if columns[..index].contains(&column) {
+                return Err(Unrepresentable::SameColumn { column });
+            }
         }
         Ok(())
     }
@@ -282,6 +297,7 @@ mod tests {
                 optional: false,
             },
         ],
+        aggregates: &[],
         min_rows: 1,
         symmetric: false,
     };

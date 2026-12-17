@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use kaleidata_core::rules::Conditions;
 use kaleidata_core::{
     Aggregate, Binding, Bins, Candidates, Channel, ChartData, ChartKind, ChartRule, ChartSpec,
     Column, ColumnProfile, DataType, Encoding, Error, MeasureType, SPEC_VERSION, Schema, Table,
@@ -200,11 +201,21 @@ fn schema_round_trips_with_snake_case_enums() {
 fn binding_serializes_channels_as_object_keys() {
     let binding = Binding {
         channels: BTreeMap::from([(Channel::X, 0), (Channel::Y, 2)]),
+        aggregate: None,
     };
     round_trip(&binding);
     assert_eq!(
         serde_json::to_value(&binding).unwrap(),
         json!({ "channels": { "x": 0, "y": 2 } })
+    );
+    let chosen = Binding {
+        aggregate: Some(Aggregate::Max),
+        ..binding
+    };
+    round_trip(&chosen);
+    assert_eq!(
+        serde_json::to_value(&chosen).unwrap(),
+        json!({ "channels": { "x": 0, "y": 2 }, "aggregate": "max" })
     );
 }
 
@@ -360,6 +371,15 @@ struct TableRule;
 impl ChartRule for TableRule {
     fn kind(&self) -> ChartKind {
         ChartKind::Table
+    }
+
+    fn conditions(&self) -> &'static Conditions {
+        &Conditions {
+            channels: &[],
+            min_rows: 1,
+            aggregates: &[],
+            symmetric: false,
+        }
     }
 
     fn candidates(&self, schema: &Schema) -> Candidates {

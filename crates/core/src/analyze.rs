@@ -8,9 +8,11 @@ use crate::infer::infer;
 use crate::read::{
     DelimitedOptions, Delimiter, looks_like_ndjson, read_delimited, read_json, read_ndjson,
 };
+use crate::rule::Binding;
 use crate::rules::{Omitted, Rejected, evaluate};
 use crate::schema::Schema;
 use crate::spec::ChartSpec;
+use crate::table::Table;
 
 /// Format the input was read as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +40,9 @@ pub struct Analysis {
     pub schema: Schema,
     /// Charts that can be drawn, in gallery order; each passed `validate`.
     pub specs: Vec<ChartSpec>,
+    /// The binding each spec was built from, in the order of `specs`. Pass an
+    /// edited one to `rebuild` (ADR-0020).
+    pub bindings: Vec<Binding>,
     /// Candidates that could not be drawn, with index-only reasons.
     pub rejected: Vec<Rejected>,
     /// Kinds with candidates left out by the cap and never tried (ADR-0016).
@@ -58,12 +63,12 @@ impl std::fmt::Debug for Analysis {
     }
 }
 
-/// Reads decoded text and lists the charts it supports.
+/// Reads decoded text into a typed table.
 ///
 /// Text whose first non-whitespace character is `[` or `{` is read as JSON
-/// (or NDJSON, when it is one value per line); anything else as delimited text with the delimiter and header guessed.
-/// `seed` drives sampling, so the same input and seed give the same charts.
-pub fn analyze(text: &str, seed: u64) -> Result<Analysis> {
+/// (or NDJSON, when it is one value per line); anything else as delimited
+/// text with the delimiter and header guessed.
+pub fn read_table(text: &str) -> Result<(Table, InputFormat)> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     // In delimited text a leading tab or space can be an empty first cell, so
     // only whole blank lines are dropped before reading.
@@ -98,16 +103,28 @@ pub fn analyze(text: &str, seed: u64) -> Result<Analysis> {
         };
         (read.table, format)
     };
-    let table = infer(&raw);
-    drop(raw);
-    let evaluation = evaluate(&table, seed);
-    Ok(Analysis {
+    Ok((infer(&raw), format))
+}
+
+/// Lists the charts a table supports. `seed` drives sampling, so the same
+/// table and seed give the same charts.
+pub fn analyze_table(table: &Table, format: InputFormat, seed: u64) -> Analysis {
+    let evaluation = evaluate(table, seed);
+    Analysis {
         format,
-        schema: table.schema,
+        schema: table.schema.clone(),
         specs: evaluation.specs,
+        bindings: evaluation.bindings,
         rejected: evaluation.rejected,
         omitted: evaluation.omitted,
-    })
+    }
+}
+
+/// Reads decoded text and lists the charts it supports: `read_table`, then
+/// `analyze_table`.
+pub fn analyze(text: &str, seed: u64) -> Result<Analysis> {
+    let (table, format) = read_table(text)?;
+    Ok(analyze_table(&table, format, seed))
 }
 
 impl Error {

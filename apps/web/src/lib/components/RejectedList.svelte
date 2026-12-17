@@ -33,7 +33,7 @@
 				{#if group.rejected.length > 0}
 					<ul>
 						{#each group.rejected as item, i (i)}
-							<li>{bindingText(item, schema)} — {reasonText(item, schema)}</li>
+							<li>{bindingText(item, schema)} — {reasonText(item.reason, schema)}</li>
 						{/each}
 					</ul>
 				{/if}

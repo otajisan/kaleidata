@@ -85,11 +85,22 @@ export interface Schema {
 	columns: ColumnProfile[];
 }
 
-/** Why a candidate was not drawn. Holds column indexes and numbers only. */
+/** The columns a chart is built from (ADR-0020). */
+export interface Binding {
+	/** Column index for each channel. */
+	channels: Partial<Record<Channel, number>>;
+	/** How to aggregate the values; the core decides if it is absent. */
+	aggregate?: Aggregate;
+}
+
+/** Why the core cannot draw a chart. Holds column indexes and numbers only. */
+export type Reason = { reason: string } & Record<string, unknown>;
+
+/** A candidate that was not drawn, and why. */
 export interface Rejected {
 	kind: ChartKind;
-	binding: { channels: Partial<Record<Channel, number>> };
-	reason: { reason: string } & Record<string, unknown>;
+	binding: Binding;
+	reason: Reason;
 }
 
 /** Candidates of a kind that were left out by the cap and never tried (ADR-0016). */
@@ -109,6 +120,8 @@ export interface Analysis {
 	format: InputFormat;
 	schema: Schema;
 	specs: ChartSpec[];
+	/** What each spec was built from, in the order of `specs`. */
+	bindings: Binding[];
 	rejected: Rejected[];
 	omitted: Omitted[];
 }
@@ -169,18 +182,30 @@ export const BOXPLOT_STATISTICS = [
 	'outlier'
 ] as const satisfies readonly Aggregate[];
 
+/** Checks a binding from the worker. */
+export function isBinding(value: unknown): value is Binding {
+	return (
+		isRecord(value) &&
+		isRecord(value.channels) &&
+		Object.entries(value.channels).every(
+			([channel, column]) => isOneOf(CHANNELS, channel) && Number.isInteger(column)
+		) &&
+		(value.aggregate === undefined || isOneOf(AGGREGATES, value.aggregate))
+	);
+}
+
+/** Checks a reason from the worker. */
+export function isReason(value: unknown): value is Reason {
+	return isRecord(value) && typeof value.reason === 'string';
+}
+
 /** Checks an entry of the rejected list from the worker (index-only data). */
 export function isRejected(value: unknown): value is Rejected {
 	return (
 		isRecord(value) &&
 		isOneOf(CHART_KINDS, value.kind) &&
-		isRecord(value.binding) &&
-		isRecord(value.binding.channels) &&
-		Object.entries(value.binding.channels).every(
-			([channel, column]) => isOneOf(CHANNELS, channel) && Number.isInteger(column)
-		) &&
-		isRecord(value.reason) &&
-		typeof value.reason.reason === 'string'
+		isBinding(value.binding) &&
+		isReason(value.reason)
 	);
 }
 

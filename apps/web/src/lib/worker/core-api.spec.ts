@@ -115,4 +115,31 @@ describe('createCoreApi', () => {
 		await expect(api.analyze(fixture('csv/sales.csv'), 1)).resolves.toEqual(internal);
 		await expect(api.analyze(fixture('csv/sales.csv'), 1)).resolves.toEqual(internal);
 	});
+
+	it('rebuilds charts of the last file', async () => {
+		const api = createCoreApi(Promise.resolve());
+		// The WASM instance is shared by the tests of this file: start without a table.
+		await api.analyze(new ArrayBuffer(0), 1);
+		const request = { kind: 'bar', binding: { channels: { x: 0 } }, seed: 1 } as const;
+		await expect(api.rebuild(request)).resolves.toEqual({ status: 'error', kind: 'no_table' });
+
+		const result = await api.analyze(fixture('csv/sales.csv'), 1);
+		if (result.status !== 'ok') throw new Error('unreadable');
+		const { specs, bindings } = result.analysis;
+		expect(bindings.length).toBe(specs.length);
+		for (const [i, spec] of specs.entries()) {
+			const binding = bindings[i] ?? { channels: {} };
+			const rebuilt = await api.rebuild({ kind: spec.kind, binding, seed: 1 });
+			expect(rebuilt).toEqual({ status: 'ok', spec });
+		}
+
+		const max = { channels: { x: 0, y: 2 }, aggregate: 'max' } as const;
+		const edited = await api.rebuild({ kind: 'bar', binding: max, seed: 1 });
+		expect(edited.status === 'ok' && edited.spec.encodings[1]?.aggregate).toBe('max');
+		const same = { channels: { x: 0, color: 0 } };
+		await expect(api.rebuild({ kind: 'bar', binding: same, seed: 1 })).resolves.toEqual({
+			status: 'rejected',
+			reason: { reason: 'same_column', column: 0 }
+		});
+	});
 });

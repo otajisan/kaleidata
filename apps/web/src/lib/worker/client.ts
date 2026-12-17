@@ -1,6 +1,7 @@
 import { transfer, wrap, type Remote } from 'comlink';
-import { isOmitted, isRejected, isValidSpec } from '../spec';
-import type { AnalyzeErrorKind, AnalyzeResult, CoreApi } from './core-api';
+import { isBinding, isOmitted, isReason, isRejected, isValidSpec } from '../spec';
+import type { Binding, ChartKind, ChartSpec } from '../spec';
+import type { AnalyzeErrorKind, AnalyzeResult, CoreApi, RebuildResult } from './core-api';
 
 /** A connection to the core worker. */
 export interface CoreConnection {
@@ -49,6 +50,10 @@ export type ClientErrorKind = AnalyzeErrorKind | 'timeout' | 'cancelled';
 
 type ClientError = { status: 'error'; kind: ClientErrorKind };
 
+/** Why the worker itself gave no answer. */
+type WorkerErrorKind = 'internal' | 'timeout' | 'cancelled';
+type WorkerError = { status: 'error'; kind: WorkerErrorKind };
+
 /** Result of `CoreClient.analyze`. */
 export type ClientAnalyzeResult =
 	| (Extract<AnalyzeResult, { status: 'ok' }> & {
@@ -57,11 +62,16 @@ export type ClientAnalyzeResult =
 	  })
 	| ClientError;
 
+/** Result of `CoreClient.rebuild`. */
+export type ClientRebuildResult =
+	| Exclude<RebuildResult, { status: 'error' }>
+	| { status: 'error'; kind: 'no_table' | 'internal' | 'timeout' | 'cancelled' };
+
 /** Result of `CoreClient.version`. */
 export type VersionResult =
 	{ status: 'ok'; version: string } | { status: 'stopped' } | { status: 'failed' };
 
-/** Options of `CoreClient.analyze`. */
+/** Options of `CoreClient.analyze` and `CoreClient.rebuild`. */
 export interface AnalyzeOptions {
 	/** Seed for sampling. */
 	seed?: number;
@@ -125,19 +135,11 @@ export class CoreClient {
 		} catch {
 			return { status: 'error', kind: 'internal' };
 		}
-		const timer = setTimeout(() => this.#stop(live, 'timeout'), timeoutMs);
-		let result: AnalyzeResult | ClientError;
-		try {
-			result = await Promise.race([
-				live.connection.api.analyze(transfer(buffer, [buffer]), seed),
-				live.connection.failed,
-				live.stopped
-			]);
-		} catch {
-			result = { status: 'error', kind: 'internal' };
-		} finally {
-			clearTimeout(timer);
-		}
+		let result: AnalyzeResult | WorkerError = await this.#call<AnalyzeResult>(
+			live,
+			timeoutMs,
+			async (api) => api.analyze(transfer(buffer, [buffer]), seed)
+		);
 		if (result.status === 'ok' && !Array.isArray(result.analysis?.specs)) {
 			result = { status: 'error', kind: 'internal' };
 		}
@@ -145,7 +147,17 @@ export class CoreClient {
 			if (result.kind === 'internal') this.#stop(live, 'internal');
 			return result;
 		}
-		const specs = result.analysis.specs.filter(isValidSpec);
+		// A spec and its binding are kept or dropped together, so that the two
+		// lists stay in step.
+		const bindings: unknown = result.analysis.bindings;
+		const specs: ChartSpec[] = [];
+		const kept: Binding[] = [];
+		result.analysis.specs.forEach((spec: unknown, i) => {
+			const binding: unknown = Array.isArray(bindings) ? bindings[i] : undefined;
+			if (!isValidSpec(spec) || !isBinding(binding)) return;
+			specs.push(spec);
+			kept.push(binding);
+		});
 		// The debug lists are optional: malformed entries are dropped, not fatal.
 		const list = <T>(value: unknown, isValid: (item: unknown) => item is T): T[] =>
 			Array.isArray(value) ? value.filter(isValid) : [];
@@ -154,11 +166,56 @@ export class CoreClient {
 			analysis: {
 				...result.analysis,
 				specs,
+				bindings: kept,
 				rejected: list(result.analysis.rejected, isRejected),
 				omitted: list(result.analysis.omitted, isOmitted)
 			},
 			droppedSpecs: result.analysis.specs.length - specs.length
 		};
+	}
+
+	/**
+	 * Builds one chart of the last file analyzed from an edited binding
+	 * (ADR-0020). Never rejects. A worker that fails or runs past the time
+	 * limit is stopped, and its file is gone with it: later calls give
+	 * `no_table` until a file is analyzed again.
+	 */
+	async rebuild(
+		kind: ChartKind,
+		binding: Binding,
+		options: AnalyzeOptions = {}
+	): Promise<ClientRebuildResult> {
+		const { seed = DEFAULT_SEED, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
+		const live = this.#live;
+		// A new worker would have no file either.
+		if (!live) return { status: 'error', kind: 'no_table' };
+		const result = await this.#call<RebuildResult>(live, timeoutMs, async (api) =>
+			api.rebuild({ kind, binding, seed })
+		);
+		if (result.status === 'ok' && isValidSpec(result.spec)) return result;
+		if (result.status === 'rejected' && isReason(result.reason)) return result;
+		const error = result.status === 'error' ? result.kind : 'internal';
+		if (error === 'internal') this.#stop(live, 'internal');
+		return { status: 'error', kind: error };
+	}
+
+	/**
+	 * Waits for a call to the worker, its failure, its stop or the time limit
+	 * (which stops it), whichever comes first. Never rejects.
+	 */
+	async #call<T>(
+		live: Live,
+		timeoutMs: number,
+		call: (api: Remote<CoreApi>) => Promise<T>
+	): Promise<T | WorkerError> {
+		const timer = setTimeout(() => this.#stop(live, 'timeout'), timeoutMs);
+		try {
+			return await Promise.race([call(live.connection.api), live.connection.failed, live.stopped]);
+		} catch {
+			return { status: 'error', kind: 'internal' };
+		} finally {
+			clearTimeout(timer);
+		}
 	}
 
 	/**
@@ -169,7 +226,7 @@ export class CoreClient {
 		if (this.#live) this.#stop(this.#live, 'cancelled');
 	}
 
-	#stop(live: Live, kind: ClientErrorKind): void {
+	#stop(live: Live, kind: WorkerErrorKind): void {
 		live.stop(kind);
 		if (this.#live === live) this.#live = null;
 	}
@@ -179,13 +236,13 @@ export class CoreClient {
 interface Live {
 	connection: CoreConnection;
 	/** Resolves when `stop` is first called, so that pending calls settle. */
-	stopped: Promise<ClientError>;
-	stop(kind: ClientErrorKind): void;
+	stopped: Promise<WorkerError>;
+	stop(kind: WorkerErrorKind): void;
 }
 
 function start(connection: CoreConnection): Live {
-	let resolve: (error: ClientError) => void = () => {};
-	const stopped = new Promise<ClientError>((r) => (resolve = r));
+	let resolve: (error: WorkerError) => void = () => {};
+	const stopped = new Promise<WorkerError>((r) => (resolve = r));
 	return {
 		connection,
 		stopped,

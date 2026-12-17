@@ -20,26 +20,29 @@ const rejected = (
 });
 
 describe('reasonText', () => {
+	it('explains edits that do not fit', () => {
+		expect(reasonText({ reason: 'same_column', column: 1 }, schema)).toBe(
+			'「n」が 2 か所に使われています'
+		);
+		expect(reasonText({ reason: 'unsupported_aggregate', aggregate: 'max' }, schema)).toBe(
+			'このグラフでは使えない集計方法です'
+		);
+	});
+
 	it('explains each reason with the column name and numbers', () => {
 		expect(
-			reasonText(
-				rejected({ reason: 'too_many_categories', column: 0, limit: 50, actual: 1200 }),
-				schema
-			)
+			reasonText({ reason: 'too_many_categories', column: 0, limit: 50, actual: 1200 }, schema)
 		).toBe('「id」の値の種類が多すぎます（1,200 種類、上限 50）');
 		expect(
-			reasonText(
-				rejected({ reason: 'too_many_missing', column: 1, limit: 0.5, actual: 0.6 }),
-				schema
-			)
+			reasonText({ reason: 'too_many_missing', column: 1, limit: 0.5, actual: 0.6 }, schema)
 		).toBe('「n」の欠損が多すぎます（60%、上限 50%）');
-		expect(reasonText(rejected({ reason: 'not_enough_rows', min: 2, actual: 1 }), schema)).toBe(
+		expect(reasonText({ reason: 'not_enough_rows', min: 2, actual: 1 }, schema)).toBe(
 			'行が足りません（1 行、2 行以上が必要）'
 		);
 	});
 
 	it('explains why a quantity is not split into parts of a whole', () => {
-		expect(reasonText(rejected({ reason: 'not_additive', column: 1 }), schema)).toBe(
+		expect(reasonText({ reason: 'not_additive', column: 1 }, schema)).toBe(
 			'「n」は合計しても意味のない量（単価・率など）なので、全体に占める割合では表しません'
 		);
 	});
@@ -49,13 +52,13 @@ describe('reasonText', () => {
 			row_count: 1,
 			columns: [{ ...schema.columns[0], name: '<b>x</b> {a|y}' }]
 		};
-		expect(reasonText(rejected({ reason: 'not_numeric', column: 0 }), hostile)).toBe(
+		expect(reasonText({ reason: 'not_numeric', column: 0 }, hostile)).toBe(
 			'「<b>x</b> {a|y}」が数値ではありません'
 		);
 	});
 
 	it('falls back for unknown reasons', () => {
-		expect(reasonText(rejected({ reason: 'something_new' }), schema)).toBe('表示できませんでした');
+		expect(reasonText({ reason: 'something_new' }, schema)).toBe('表示できませんでした');
 	});
 });
 

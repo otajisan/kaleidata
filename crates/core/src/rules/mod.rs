@@ -52,6 +52,8 @@ pub struct Evaluation {
     /// Charts that can be drawn, in gallery order (`rank`, ADR-0007). Every
     /// spec passed `ChartSpec::validate`.
     pub specs: Vec<ChartSpec>,
+    /// The binding each spec was built from, in the order of `specs`.
+    pub bindings: Vec<Binding>,
     /// Candidates that could not be drawn, by kind and then in the order the
     /// rule listed them.
     pub rejected: Vec<Rejected>,
@@ -90,6 +92,52 @@ pub fn basic_rules(seed: u64) -> Vec<Box<dyn ChartRule>> {
     ]
 }
 
+/// Builds a chart and checks it.
+fn build_valid(
+    rule: &dyn ChartRule,
+    table: &Table,
+    binding: &Binding,
+) -> Result<ChartSpec, Unrepresentable> {
+    let spec = rule.build(table, binding)?;
+    spec.validate().map_err(|_| Unrepresentable::InvalidSpec)?;
+    Ok(spec)
+}
+
+/// Builds one chart of `kind` from a binding a person chose (ADR-0020).
+///
+/// The same rules apply as in `evaluate`, so an unedited binding of an
+/// `Evaluation` gives the same spec, and anything a rule would reject comes
+/// back as its reason.
+pub fn rebuild(
+    table: &Table,
+    kind: ChartKind,
+    binding: &Binding,
+    seed: u64,
+) -> Result<ChartSpec, Unrepresentable> {
+    // Several rules may share a kind (bars with and without series); the
+    // bound channels tell which one is meant.
+    let mut unsupported = None;
+    for rule in basic_rules(seed) {
+        if rule.kind() != kind {
+            continue;
+        }
+        let known = rule.conditions().channels;
+        let extra = binding
+            .channels
+            .keys()
+            .find(|&&channel| known.iter().all(|c| c.channel != channel));
+        match extra {
+            None => return build_valid(rule.as_ref(), table, binding),
+            Some(&channel) => unsupported = Some(channel),
+        }
+    }
+    // Every kind has a rule, so some channel did not fit the last one tried.
+    Err(match unsupported {
+        Some(channel) => Unrepresentable::UnsupportedChannel { channel },
+        None => Unrepresentable::InvalidSpec,
+    })
+}
+
 /// Lists the candidates of every basic rule, builds each one and orders the
 /// charts for the gallery (`rank`, ADR-0007).
 pub fn evaluate(table: &Table, seed: u64) -> Evaluation {
@@ -113,12 +161,7 @@ pub fn evaluate(table: &Table, seed: u64) -> Evaluation {
             }
         }
         for binding in candidates.bindings {
-            let built = rule.build(table, &binding).and_then(|spec| {
-                spec.validate()
-                    .map(|()| spec)
-                    .map_err(|_| Unrepresentable::InvalidSpec)
-            });
-            match built {
+            match build_valid(rule.as_ref(), table, &binding) {
                 Ok(spec) => built_specs.push((spec, binding)),
                 Err(reason) => rejected.push(Rejected {
                     kind: rule.kind(),
@@ -128,9 +171,10 @@ pub fn evaluate(table: &Table, seed: u64) -> Evaluation {
             }
         }
     }
-    let specs = rank(built_specs, &table.schema);
+    let (specs, bindings) = rank(built_specs, &table.schema).into_iter().unzip();
     Evaluation {
         specs,
+        bindings,
         rejected,
         omitted,
     }
