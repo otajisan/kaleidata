@@ -3,6 +3,7 @@
 	import { APP_NAME } from '#lib';
 	import FileDrop from '../lib/components/FileDrop.svelte';
 	import Gallery from '../lib/components/Gallery.svelte';
+	import { THEME_LABELS, THEME_NAMES, THEMES, type ThemeName } from '../lib/charts/themes';
 	import { LOAD_ERROR_MESSAGES, refuseFile, type LoadErrorKind } from '../lib/file-input';
 	import type { Analysis } from '../lib/spec';
 	import { CoreClient } from '../lib/worker/client';
@@ -16,6 +17,12 @@
 	let coreVersion = $state<string | null>(null);
 	let coreFailed = $state(false);
 	let load = $state<LoadState>({ status: 'idle' });
+
+	let theme = $state<ThemeName>('light');
+
+	$effect(() => {
+		document.documentElement.dataset.theme = theme;
+	});
 
 	const client = new CoreClient();
 	// Each load gets a number; results of older loads are ignored.
@@ -98,6 +105,15 @@
 	<h1>{APP_NAME}</h1>
 	<p>データをドロップすると、そのデータで描けるグラフを一覧にします。</p>
 
+	<label class="theme">
+		テーマ
+		<select bind:value={theme} data-testid="theme">
+			{#each THEME_NAMES as name (name)}
+				<option value={name}>{THEME_LABELS[name]}</option>
+			{/each}
+		</select>
+	</label>
+
 	<FileDrop {onfile} disabled={load.status === 'loading'} />
 
 	<section aria-live="polite" data-testid="load-status">
@@ -114,7 +130,7 @@
 			{#if load.hasInvalidBytes}
 				<p>一部の文字を読み取れなかったため、「�」に置き換えました。</p>
 			{/if}
-			<Gallery analysis={load.analysis} />
+			<Gallery analysis={load.analysis} theme={THEMES[theme]} />
 		{/if}
 	</section>
 
@@ -130,3 +146,10 @@
 		</p>
 	</footer>
 </main>
+
+<style>
+	.theme {
+		display: inline-block;
+		margin-bottom: 1rem;
+	}
+</style>

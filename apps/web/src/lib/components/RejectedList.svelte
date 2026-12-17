@@ -63,6 +63,6 @@
 
 	p {
 		margin: 0.25rem 0 0;
-		color: #555;
+		color: var(--muted);
 	}
 </style>

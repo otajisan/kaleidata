@@ -52,7 +52,7 @@
 
 	th,
 	td {
-		border-bottom: 1px solid #ddd;
+		border-bottom: 1px solid var(--border);
 		padding: 0.25rem 0.5rem;
 		text-align: left;
 		white-space: nowrap;
@@ -61,12 +61,12 @@
 	th {
 		position: sticky;
 		top: 0;
-		background: #f5f5f5;
+		background: var(--page);
 	}
 
 	.note {
 		margin: 0.25rem 0 0;
-		color: #555;
+		color: var(--muted);
 		font-size: 0.75rem;
 	}
 </style>

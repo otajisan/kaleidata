@@ -74,19 +74,19 @@
 
 <style>
 	.drop-zone {
-		border: 2px dashed #888;
+		border: 2px dashed var(--muted);
 		border-radius: 8px;
 		padding: 2rem;
 		text-align: center;
 	}
 
 	.dragging {
-		border-color: #2563eb;
-		background: #eff6ff;
+		border-color: var(--accent);
+		background: var(--accent-soft);
 	}
 
 	.note {
-		color: #555;
+		color: var(--muted);
 		font-size: 0.875rem;
 	}
 </style>

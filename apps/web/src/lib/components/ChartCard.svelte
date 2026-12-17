@@ -5,6 +5,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { describe, KIND_LABELS, toOption, type ChartOption } from '../charts/adapter';
+	import { echartsTheme, THEMES, type ChartTheme } from '../charts/themes';
 	import type { ImageFormat } from '../charts/render';
 	import { chartFileName, downloadBlob, specJson } from '../export';
 	import type { ChartSpec } from '../spec';
@@ -12,9 +13,10 @@
 
 	interface Props {
 		spec: ChartSpec;
+		theme?: ChartTheme;
 	}
 
-	let { spec }: Props = $props();
+	let { spec, theme = THEMES.light }: Props = $props();
 
 	let card: HTMLElement | undefined = $state();
 	let canvasHost: HTMLDivElement | undefined = $state();
@@ -38,18 +40,27 @@
 		}
 	});
 	const title = $derived(titled.title);
-	let cached: { spec: ChartSpec; option: ChartOption | null; ok: boolean } | null = null;
+	let cached: {
+		spec: ChartSpec;
+		theme: ChartTheme;
+		option: ChartOption | null;
+		ok: boolean;
+	} | null = null;
 
 	/**
-	 * The ECharts option of the spec (`null` for a table), built once per spec.
+	 * The ECharts option of the spec (`null` for a table), built once per
+	 * spec and theme.
 	 * A failure is remembered too, so that it is not retried on every redraw.
 	 */
-	function optionOf(spec: ChartSpec): { option: ChartOption | null; ok: boolean } {
-		if (cached?.spec !== spec) {
+	function optionOf(
+		spec: ChartSpec,
+		theme: ChartTheme
+	): { option: ChartOption | null; ok: boolean } {
+		if (cached?.spec !== spec || cached.theme !== theme) {
 			try {
-				cached = { spec, option: toOption(spec), ok: true };
+				cached = { spec, theme, option: toOption(spec, theme), ok: true };
 			} catch {
-				cached = { spec, option: null, ok: false };
+				cached = { spec, theme, option: null, ok: false };
 			}
 		}
 		return cached;
@@ -67,13 +78,14 @@
 		return () => observer.disconnect();
 	});
 
-	// Draw while visible; dispose on leaving or when the spec changes. The
+	// Draw while visible; dispose on leaving or when the spec or theme changes. The
 	// effect writes `failed` but never reads it, so a failure does not re-run it.
 	$effect(() => {
 		const host = canvasHost;
 		failed = !titled.ok;
 		if (!titled.ok || !visible || !host) return;
-		const built = optionOf(spec);
+		const colors = theme;
+		const built = optionOf(spec, colors);
 		if (!built.ok) {
 			failed = true;
 			return;
@@ -85,7 +97,7 @@
 		import('../charts/echarts')
 			.then(({ init }) => {
 				if (disposed) return;
-				const chart = init(host, undefined, { renderer: 'canvas' });
+				const chart = init(host, echartsTheme(colors), { renderer: 'canvas' });
 				try {
 					chart.setOption(option);
 				} catch {
@@ -121,13 +133,14 @@
 		saveFailed = false;
 		if (menu) menu.open = false;
 		const target = spec;
+		const colors = theme;
 		try {
 			let blob: Blob;
 			if (format === 'json') {
 				blob = new Blob([specJson(target)], { type: 'application/json' });
 			} else {
 				const { renderImage } = await import('../charts/render');
-				blob = await renderImage(target, format);
+				blob = await renderImage(target, format, colors);
 			}
 			downloadBlob(blob, chartFileName(target, format));
 		} catch {
@@ -191,8 +204,9 @@
 
 <style>
 	.card {
-		border: 1px solid #ddd;
+		border: 1px solid var(--border);
 		border-radius: 8px;
+		background: var(--surface);
 		padding: 0.75rem;
 		display: flex;
 		flex-direction: column;
@@ -209,7 +223,7 @@
 
 	.note {
 		margin: 0 0 0.25rem;
-		color: #b91c1c;
+		color: var(--danger);
 		font-size: 0.75rem;
 	}
 
@@ -230,9 +244,9 @@
 		display: flex;
 		gap: 0.25rem;
 		padding: 0.375rem;
-		border: 1px solid #ddd;
+		border: 1px solid var(--border);
 		border-radius: 6px;
-		background: #fff;
+		background: var(--surface);
 	}
 
 	h3 {

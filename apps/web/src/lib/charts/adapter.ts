@@ -25,6 +25,7 @@ import type {
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
 import { BOXPLOT_STATISTICS } from '../spec';
+import { THEMES, type ChartTheme } from './themes';
 import type { Aggregate, Channel, ChartKind, ChartSpec, TimeUnit, Value } from '../spec';
 
 /** ECharts option made only of the parts registered in `echarts.ts`. */
@@ -188,8 +189,20 @@ function seriesRows(spec: ChartSpec): { name: string; rows: number[] }[] {
 const legend: LegendComponentOption = { type: 'plain', top: 0 };
 const seriesGrid: GridComponentOption = { ...grid, top: 56 };
 
+/** Stripes for shapes whose colour is already taken (ADR-0019). */
+const STRIPES = {
+	symbol: 'rect',
+	color: 'rgba(255, 255, 255, 0.55)',
+	dashArrayX: [1, 0],
+	dashArrayY: [2, 5],
+	rotation: -Math.PI / 4
+};
+
+/** True if the colour of the `i`-th series or slice repeats an earlier one. */
+const repeats = (i: number, theme: ChartTheme) => i >= theme.palette.length;
+
 /** Bars per category and series: stacked when the core says they add up. */
-function seriesBar(spec: ChartSpec): ChartOption {
+function seriesBar(spec: ChartSpec, theme: ChartTheme): ChartOption {
 	const xs = column(spec, 'x');
 	const ys = column(spec, 'y');
 	const x = categories(xs);
@@ -201,19 +214,25 @@ function seriesBar(spec: ChartSpec): ChartOption {
 		tooltip: tooltip('axis'),
 		xAxis: { type: 'category', name: fieldName(spec, 'x'), data: x.names },
 		yAxis: { type: 'value', name: measureName(spec, 'y') },
-		series: seriesRows(spec).map(({ name, rows }) => {
+		series: seriesRows(spec).map(({ name, rows }, i) => {
 			const data: (number | null)[] = x.names.map(() => null);
 			for (const row of rows) {
-				const i = x.index.get(label(xs[row] ?? null));
-				if (i !== undefined) data[i] = numeric(ys[row] ?? null);
+				const at = x.index.get(label(xs[row] ?? null));
+				if (at !== undefined) data[at] = numeric(ys[row] ?? null);
 			}
-			return { type: 'bar', name, data, ...(stack ? { stack: 'total' } : {}) };
+			return {
+				type: 'bar',
+				name,
+				data,
+				...(stack ? { stack: 'total' } : {}),
+				...(repeats(i, theme) ? { itemStyle: { decal: STRIPES } } : {})
+			};
 		})
 	};
 }
 
 /** One line per series over time. */
-function seriesLine(spec: ChartSpec): ChartOption {
+function seriesLine(spec: ChartSpec, theme: ChartTheme): ChartOption {
 	const xs = column(spec, 'x');
 	const ys = column(spec, 'y');
 	return {
@@ -223,17 +242,18 @@ function seriesLine(spec: ChartSpec): ChartOption {
 		tooltip: tooltip('axis'),
 		xAxis: { type: 'time', name: measureName(spec, 'x') },
 		yAxis: { type: 'value', name: measureName(spec, 'y'), scale: true },
-		series: seriesRows(spec).map(({ name, rows }) => ({
+		series: seriesRows(spec).map(({ name, rows }, i) => ({
 			type: 'line',
 			name,
 			data: rows.map((row) => [label(xs[row] ?? null), numeric(ys[row] ?? null)]),
-			showSymbol: rows.length <= 100
+			showSymbol: rows.length <= 100,
+			...(repeats(i, theme) ? { lineStyle: { type: 'dashed' as const } } : {})
 		}))
 	};
 }
 
-function bar(spec: ChartSpec): ChartOption {
-	if (hasSeries(spec)) return seriesBar(spec);
+function bar(spec: ChartSpec, theme: ChartTheme): ChartOption {
+	if (hasSeries(spec)) return seriesBar(spec, theme);
 	return {
 		...base,
 		tooltip: tooltip('axis'),
@@ -247,8 +267,8 @@ function bar(spec: ChartSpec): ChartOption {
 	};
 }
 
-function line(spec: ChartSpec): ChartOption {
-	if (hasSeries(spec)) return seriesLine(spec);
+function line(spec: ChartSpec, theme: ChartTheme): ChartOption {
+	if (hasSeries(spec)) return seriesLine(spec, theme);
 	const ys = column(spec, 'y');
 	// Dates arrive as ISO 8601 text, which a time axis understands.
 	const data = column(spec, 'x').map((x, i) => [label(x), numeric(ys[i] ?? null)]);
@@ -311,7 +331,7 @@ function scatter(spec: ChartSpec): ChartOption {
 	};
 }
 
-function pie(spec: ChartSpec): ChartOption {
+function pie(spec: ChartSpec, theme: ChartTheme): ChartOption {
 	const values = column(spec, 'theta');
 	return {
 		animation: false,
@@ -323,7 +343,8 @@ function pie(spec: ChartSpec): ChartOption {
 				radius: '65%',
 				data: column(spec, 'color').map((name, i) => ({
 					name: label(name),
-					value: numeric(values[i] ?? null) ?? 0
+					value: numeric(values[i] ?? null) ?? 0,
+					...(repeats(i, theme) ? { itemStyle: { decal: STRIPES } } : {})
 				}))
 			}
 		]
@@ -365,7 +386,7 @@ export function treemapNodes(spec: ChartSpec): TreemapNode[] {
 	return [...parents.values()];
 }
 
-function treemap(spec: ChartSpec): ChartOption {
+function treemap(spec: ChartSpec, theme: ChartTheme): ChartOption {
 	const nested = hasChannel(spec, 'detail');
 	return {
 		animation: false,
@@ -379,6 +400,7 @@ function treemap(spec: ChartSpec): ChartOption {
 				roam: false,
 				nodeClick: false,
 				breadcrumb: { show: false },
+				itemStyle: { borderColor: theme.surface },
 				top: 8,
 				right: 8,
 				bottom: 8,
@@ -389,10 +411,10 @@ function treemap(spec: ChartSpec): ChartOption {
 					? [
 							{ itemStyle: { gapWidth: 2 } },
 							{
-								itemStyle: { borderColor: '#fff', borderWidth: 2, gapWidth: 1 },
+								itemStyle: { borderColor: theme.surface, borderWidth: 2, gapWidth: 1 },
 								upperLabel: { show: true, height: 18 }
 							},
-							{ itemStyle: { borderColor: '#fff', borderWidth: 1 } }
+							{ itemStyle: { borderColor: theme.surface, borderWidth: 1 } }
 						]
 					: [{ itemStyle: { gapWidth: 1 } }]
 			}
@@ -438,7 +460,7 @@ function categories(values: Value[]): { names: string[]; index: Map<string, numb
 	return { names, index: new Map(names.map((name, i) => [name, i])) };
 }
 
-function heatmap(spec: ChartSpec): ChartOption {
+function heatmap(spec: ChartSpec, theme: ChartTheme): ChartOption {
 	const xs = column(spec, 'x');
 	const ys = column(spec, 'y');
 	const counts = column(spec, 'color');
@@ -463,7 +485,8 @@ function heatmap(spec: ChartSpec): ChartOption {
 			orient: 'horizontal',
 			left: 'center',
 			bottom: 0,
-			itemHeight: 120
+			itemHeight: 120,
+			inRange: { color: [...theme.ramp] }
 		},
 		series: [{ type: 'heatmap', name: AGGREGATE_LABELS.count, data }]
 	};
@@ -478,7 +501,7 @@ export function binLabel(start: Value, end: Value): string {
  * Bars that touch, one per bin of equal width (ADR-0010). The bins are laid
  * out as categories in order, labelled with their range.
  */
-function histogram(spec: ChartSpec): ChartOption {
+function histogram(spec: ChartSpec, theme: ChartTheme): ChartOption {
 	const ends = column(spec, 'x2');
 	return {
 		...base,
@@ -495,7 +518,7 @@ function histogram(spec: ChartSpec): ChartOption {
 				name: AGGREGATE_LABELS.count,
 				data: column(spec, 'y').map(numeric),
 				barCategoryGap: '0%',
-				itemStyle: { borderColor: '#fff', borderWidth: 1 }
+				itemStyle: { borderColor: theme.surface, borderWidth: 1 }
 			}
 		]
 	};
@@ -551,27 +574,28 @@ function boxplot(spec: ChartSpec): ChartOption {
 
 /**
  * Builds the ECharts option for a validated spec, or `null` for a table
- * (tables are rendered as HTML tables, not by ECharts).
+ * (tables are rendered as HTML tables, not by ECharts). Give `echarts.init`
+ * the same theme, through `echartsTheme`.
  */
-export function toOption(spec: ChartSpec): ChartOption | null {
+export function toOption(spec: ChartSpec, theme: ChartTheme = THEMES.light): ChartOption | null {
 	switch (spec.kind) {
 		case 'table':
 			return null;
 		case 'bar':
-			return bar(spec);
+			return bar(spec, theme);
 		case 'line':
-			return line(spec);
+			return line(spec, theme);
 		case 'scatter':
 			return scatter(spec);
 		case 'pie':
-			return pie(spec);
+			return pie(spec, theme);
 		case 'heatmap':
-			return heatmap(spec);
+			return heatmap(spec, theme);
 		case 'histogram':
-			return histogram(spec);
+			return histogram(spec, theme);
 		case 'boxplot':
 			return boxplot(spec);
 		case 'treemap':
-			return treemap(spec);
+			return treemap(spec, theme);
 	}
 }
