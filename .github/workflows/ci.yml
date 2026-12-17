@@ -29,49 +29,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # rust-toolchain.toml pins the toolchain; the first cargo call installs it.
-      - name: Install Rust toolchain
-        run: rustup toolchain install
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: wasm
-
-      - name: Read wasm-bindgen version
-        id: bindgen
-        run: |
-          version="$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3; exit }' Cargo.lock)"
-          # The value comes from the PR; accept only a plain version number.
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Unexpected wasm-bindgen version in Cargo.lock"
-            exit 1
-          fi
-          echo "version=$version" >>"$GITHUB_OUTPUT"
-
-      - name: Restore wasm-bindgen-cli
-        id: bindgen-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cargo/bin/wasm-bindgen
-          key: wasm-bindgen-cli-${{ runner.os }}-${{ steps.bindgen.outputs.version }}
-
-      - name: Install wasm-bindgen-cli
-        if: steps.bindgen-cache.outputs.cache-hit != 'true'
-        env:
-          BINDGEN_VERSION: ${{ steps.bindgen.outputs.version }}
-        run: cargo install wasm-bindgen-cli --version "$BINDGEN_VERSION" --locked
-
-      # Save right after installing, before any repository script runs, so that
-      # a script cannot tamper with the cached binary.
-      - name: Save wasm-bindgen-cli
-        if: steps.bindgen-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cargo/bin/wasm-bindgen
-          key: wasm-bindgen-cli-${{ runner.os }}-${{ steps.bindgen.outputs.version }}
-
-      - name: Build WASM bindings
-        run: bash scripts/build-wasm.sh
+      - uses: ./.github/actions/build-wasm
 
       - name: Check WASM size
         run: bash scripts/check-wasm-size.sh
@@ -209,5 +167,11 @@ jobs:
         run: pnpm --filter @kaleidata/web exec playwright install --with-deps chromium
 
       - run: pnpm test:e2e
+        env:
+          CI: true
+
+      # The same tests on the site's hosting, to check its headers (ADR-0024).
+      # Uses the build that the step above made.
+      - run: pnpm test:e2e:cloudflare
         env:
           CI: true

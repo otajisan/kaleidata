@@ -76,6 +76,7 @@ kaleidata/
 │     ├─ src/lib/worker/   # Web Worker（Comlink）と、そこで動かすコアの API
 │     ├─ src/viewer/       # 書き出した HTML の中で動くビューアー（ADR-0022）
 │     ├─ headers.ts        # HTTP ヘッダーの定義。ビルドが _headers に出力する（ADR-0024）
+│     ├─ wrangler.jsonc    # 公式サイト（Cloudflare）の設定。公開の手順は docs/deploy.md
 │     ├─ viewer-plugin.ts  # ビューアーを 1 つのスクリプトにして virtual:viewer で渡す Vite プラグイン
 │     └─ generated/wasm/   # pnpm build:wasm の出力（git 管理外。#wasm で import）
 ├─ scripts/                # build-wasm.sh など
@@ -124,12 +125,15 @@ pnpm typecheck           # svelte-check（警告でも失敗）
 pnpm test                # Vitest
 pnpm test:e2e            # Playwright（chromium。build + preview に対して実行）
 BASE_URL=<url> pnpm test:e2e  # 起動済みのサーバーや公開した URL に同じ e2e を流す
+pnpm test:e2e:cloudflare # Cloudflare のローカル実装に e2e を流す（先に pnpm build が必要）
 pnpm build               # WASM を release ビルドしてから、静的ファイルを apps/web/build に出力
 ```
 
 PR を出す前に、Rust と Web の lint・テストがすべて通ることを確認する。
 
 CI（`.github/workflows/ci.yml`）は、`wasm` ジョブでバインディングを 1 回だけ作り（サイズの上限も確かめる）、`lint` / `typecheck` / `test` / `browser` の各ジョブに渡す。`wasm` を含む 5 つのジョブ名と `identity` は `main` のルールセットの必須チェックなので、名前を変えない（`wasm` が失敗すると他のジョブは skipped になり、skipped は成功として扱われるため、`wasm` も必須にする）。
+
+公式サイトの公開（`.github/workflows/deploy.yml`）は `v*` タグと手動実行だけで動かす。Cloudflare のシークレットは `production` environment にだけ置き、公開するステップだけに渡す（`docs/deploy.md`）。WASM のビルド手順は `.github/actions/build-wasm` にまとめ、ワークフローから共通で使う。
 
 ## コーディング規約
 

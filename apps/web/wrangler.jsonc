@@ -1,0 +1,17 @@
+// The official site on Cloudflare (ADR-0024). Static files only: there is no
+// Worker script ("main"), and headers come from build/_headers.
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "kaleidata",
+	"compatibility_date": "2026-12-01",
+	"assets": {
+		"directory": "./build"
+	},
+	"workers_dev": true,
+	"preview_urls": false,
+	// On by default. The privacy policy says that accesses are not recorded.
+	"observability": {
+		"enabled": false
+	},
+	"send_metrics": false
+}

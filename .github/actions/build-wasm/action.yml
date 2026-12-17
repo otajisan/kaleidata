@@ -1,0 +1,53 @@
+name: Build WASM bindings
+description: Installs the toolchain and writes apps/web/generated/ (ADR-0002).
+
+runs:
+  using: composite
+  steps:
+    # rust-toolchain.toml pins the toolchain; the first cargo call installs it.
+    - name: Install Rust toolchain
+      shell: bash
+      run: rustup toolchain install
+
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        key: wasm
+
+    - name: Read wasm-bindgen version
+      id: bindgen
+      shell: bash
+      run: |
+        version="$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3; exit }' Cargo.lock)"
+        # The value comes from the PR; accept only a plain version number.
+        if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::Unexpected wasm-bindgen version in Cargo.lock"
+          exit 1
+        fi
+        echo "version=$version" >>"$GITHUB_OUTPUT"
+
+    - name: Restore wasm-bindgen-cli
+      id: bindgen-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cargo/bin/wasm-bindgen
+        key: wasm-bindgen-cli-${{ runner.os }}-${{ steps.bindgen.outputs.version }}
+
+    - name: Install wasm-bindgen-cli
+      if: steps.bindgen-cache.outputs.cache-hit != 'true'
+      env:
+        BINDGEN_VERSION: ${{ steps.bindgen.outputs.version }}
+      shell: bash
+      run: cargo install wasm-bindgen-cli --version "$BINDGEN_VERSION" --locked
+
+    # Save right after installing, before any repository script runs, so that
+    # a script cannot tamper with the cached binary.
+    - name: Save wasm-bindgen-cli
+      if: steps.bindgen-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cargo/bin/wasm-bindgen
+        key: wasm-bindgen-cli-${{ runner.os }}-${{ steps.bindgen.outputs.version }}
+
+    - name: Build WASM bindings
+      shell: bash
+      run: bash scripts/build-wasm.sh
