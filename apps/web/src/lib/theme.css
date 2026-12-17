@@ -1,4 +1,7 @@
-/* Colours of the page. Those of the charts are in charts/themes.ts (ADR-0019). */
+/*
+ * Colours of the page. Those of the charts are in charts/themes.ts (ADR-0019).
+ * The colour-safe theme changes only the charts; its page is the light one.
+ */
 
 :root {
 	color-scheme: light;
