@@ -48,6 +48,16 @@ test('a chart card saves PNG, SVG and JSON without any network request', async (
 	expect(requests).toEqual([]);
 });
 
+test('only one save menu is open at a time', async ({ page }) => {
+	await load(page, 'csv/sales.csv');
+	const cards = page.getByTestId('chart-card');
+	await cards.nth(0).locator('summary').click();
+	await expect(page.locator('details.save[open]')).toHaveCount(1);
+	await cards.nth(1).locator('summary').click();
+	await expect(page.locator('details.save[open]')).toHaveCount(1);
+	await expect(cards.nth(1).locator('details.save')).toHaveAttribute('open');
+});
+
 test('a table card saves JSON only', async ({ page }) => {
 	await load(page, 'csv/sales.csv');
 	const card = cardOf(page, 'table');

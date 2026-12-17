@@ -148,7 +148,8 @@
 >
 	<header>
 		<h3>{title}</h3>
-		<details class="save" bind:this={menu}>
+		<!-- The shared name lets only one menu in the gallery be open at a time. -->
+		<details class="save" name="save" bind:this={menu}>
 			<summary aria-label="{title} を保存">保存</summary>
 			<div class="formats">
 				{#each formats as format (format)}
