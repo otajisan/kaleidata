@@ -17,7 +17,13 @@ describe('isAllowed', () => {
 	});
 
 	it('refuses the others', () => {
-		for (const license of ['', 'GPL-3.0-only', 'MIT AND GPL-3.0-only', 'SEE LICENSE IN x']) {
+		for (const license of [
+			'',
+			'GPL-3.0-only',
+			'MIT AND GPL-3.0-only',
+			'(GPL-3.0-only OR MIT) AND GPL-3.0-only',
+			'SEE LICENSE IN x'
+		]) {
 			expect(isAllowed(license), license).toBe(false);
 		}
 	});

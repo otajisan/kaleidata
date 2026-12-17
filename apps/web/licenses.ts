@@ -68,10 +68,13 @@ export function licenseText({ name, license, dir }: Package): string {
 
 export const SEPARATOR = `\n\n${'-'.repeat(72)}\n\n`;
 
+const byName = (a: Package, b: Package) =>
+	a.name.localeCompare(b.name, 'en') || a.version.localeCompare(b.version, 'en');
+
 /** One section for each text, naming all packages that share it. */
 export function licenseSections(packages: Package[]): string {
 	const byText = new Map<string, string[]>();
-	for (const each of packages.toSorted((a, b) => (a.name < b.name ? -1 : 1))) {
+	for (const each of packages.toSorted(byName)) {
 		const text = licenseText(each);
 		const title = `${each.name} ${each.version} (${each.license})`;
 		byText.set(text, [...(byText.get(text) ?? []), title]);
