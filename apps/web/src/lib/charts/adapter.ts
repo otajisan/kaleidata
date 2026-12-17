@@ -326,16 +326,30 @@ function bubble(spec: ChartSpec): ChartOption {
 	};
 }
 
+/** A scatter plot with more points than this gets small, simple points. */
+const MANY_POINTS = 1000;
+
 function scatter(spec: ChartSpec): ChartOption {
 	if (spec.encodings.some((e) => e.channel === 'size')) return bubble(spec);
 	const ys = column(spec, 'y');
 	const data = column(spec, 'x').map((x, i) => [numeric(x), numeric(ys[i] ?? null)]);
+	const many = data.length > MANY_POINTS;
 	return {
 		...base,
 		tooltip: tooltip('item'),
 		xAxis: { type: 'value', name: fieldName(spec, 'x'), scale: true },
 		yAxis: { type: 'value', name: fieldName(spec, 'y'), scale: true },
-		series: [{ type: 'scatter', data, symbolSize: data.length > 1000 ? 3 : 6 }]
+		// Many points are drawn as one element: with one for each, a single
+		// chart blocks the UI for too long (ADR-0023).
+		series: [
+			{
+				type: 'scatter',
+				data,
+				symbolSize: many ? 3 : 6,
+				large: many,
+				largeThreshold: MANY_POINTS
+			}
+		]
 	};
 }
 

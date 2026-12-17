@@ -133,6 +133,26 @@ group('toOption', () => {
 		});
 	});
 
+	it('draws a scatter plot with many points as one element', () => {
+		const large = (points: number) => {
+			const values = Array.from({ length: points }, (_, i) => i);
+			const option = toOption(
+				spec(
+					'scatter',
+					[
+						{ channel: 'x', field: 0, measure: 'quantitative' },
+						{ channel: 'y', field: 1, measure: 'quantitative' }
+					],
+					['x', 'y'],
+					[values, values]
+				)
+			);
+			return (option?.series as { large?: boolean }[])[0]?.large;
+		};
+		expect(large(1000)).toBe(false);
+		expect(large(1001)).toBe(true);
+	});
+
 	it('maps a pie spec to named slices', () => {
 		const option = toOption(
 			spec(

@@ -28,7 +28,6 @@ function bar(names: string[]): ChartSpec {
 	};
 }
 
-const paths = (svg: string) => svg.match(/<path/g)?.length ?? 0;
 
 describe('renderSvg', () => {
 	it('draws a chart of the fixed size without a DOM', async () => {
@@ -45,9 +44,14 @@ describe('renderSvg', () => {
 	});
 
 	it('draws every point, not only the first batch', async () => {
-		const few = paths(await renderSvg(scatter(10)));
-		const many = paths(await renderSvg(scatter(5000)));
-		expect(many - few).toBeGreaterThanOrEqual(4900);
+		// Many points share one path, so the points are counted by their arcs.
+		const arcs = (svg: string) =>
+			[...svg.matchAll(/ d="([^"]*)"/g)].reduce(
+				(sum, [, d = '']) => sum + (d.match(/M[^M]*A/g)?.length ?? 0),
+				0
+			);
+		expect(arcs(await renderSvg(scatter(10)))).toBe(10);
+		expect(arcs(await renderSvg(scatter(5000)))).toBe(5000);
 	});
 
 	it('keeps names and values as text', async () => {
