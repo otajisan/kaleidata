@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 
 use kaleidata_core::{
-    Aggregate, Binding, Bins, Channel, ChartData, ChartKind, ChartRule, ChartSpec, Column,
-    ColumnProfile, DataType, Encoding, Error, MeasureType, SPEC_VERSION, Schema, Table, TextColumn,
-    TimeUnit, Unrepresentable, Value,
+    Aggregate, Binding, Bins, Candidates, Channel, ChartData, ChartKind, ChartRule, ChartSpec,
+    Column, ColumnProfile, DataType, Encoding, Error, MeasureType, SPEC_VERSION, Schema, Table,
+    TextColumn, TimeUnit, Unrepresentable, Value,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -362,11 +362,16 @@ impl ChartRule for TableRule {
         ChartKind::Table
     }
 
-    fn candidates(&self, schema: &Schema) -> Vec<Binding> {
-        if schema.columns.is_empty() {
+    fn candidates(&self, schema: &Schema) -> Candidates {
+        let bindings = if schema.columns.is_empty() {
             Vec::new()
         } else {
             vec![Binding::default()]
+        };
+        Candidates {
+            bindings,
+            omitted: 0,
+            at_least: false,
         }
     }
 
@@ -390,7 +395,7 @@ impl ChartRule for TableRule {
 fn chart_rule_trait_is_implementable() {
     let rule = TableRule;
     let schema = sample_schema();
-    assert_eq!(rule.candidates(&schema).len(), 1);
+    assert_eq!(rule.candidates(&schema).bindings.len(), 1);
 
     let empty = Table {
         schema: Schema {
@@ -399,7 +404,7 @@ fn chart_rule_trait_is_implementable() {
         },
         columns: Vec::new(),
     };
-    assert_eq!(rule.candidates(&empty.schema), Vec::new());
+    assert_eq!(rule.candidates(&empty.schema), Candidates::default());
     assert_eq!(
         rule.build(&empty, &Binding::default()),
         Err(Unrepresentable::NotEnoughRows { min: 1, actual: 0 })

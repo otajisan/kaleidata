@@ -4,9 +4,9 @@ use std::fmt::Write as _;
 
 use kaleidata_core::limits::{
     MAX_BAR_CATEGORIES, MAX_BOXPLOT_CATEGORIES, MAX_BUBBLE_POINTS, MAX_CANDIDATES_PER_KIND,
-    MAX_HISTOGRAM_BINS, MAX_LINE_POINTS, MAX_PIE_SLICES, MAX_SCATTER_POINTS, MAX_SERIES,
-    MAX_SERIES_BAR_CATEGORIES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MAX_TREEMAP_CATEGORIES,
-    MAX_TREEMAP_DETAILS, MIN_HISTOGRAM_VALUES,
+    MAX_HISTOGRAM_BINS, MAX_LINE_POINTS, MAX_OMITTED_COUNT, MAX_PIE_SLICES, MAX_SCATTER_POINTS,
+    MAX_SERIES, MAX_SERIES_BAR_CATEGORIES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
+    MAX_TREEMAP_CATEGORIES, MAX_TREEMAP_DETAILS, MIN_HISTOGRAM_VALUES,
 };
 use kaleidata_core::rules::{
     BarRule, BoxplotRule, BubbleRule, HeatmapRule, HistogramRule, LineRule, NestedTreemapRule,
@@ -365,9 +365,9 @@ fn huge_cardinality_is_rejected_with_a_reason() {
 #[test]
 fn symmetric_kinds_list_each_pair_once() {
     let schema = sales().schema;
-    let heatmaps = HeatmapRule.candidates(&schema);
+    let heatmaps = HeatmapRule.candidates(&schema).bindings;
     assert_eq!(heatmaps, [binding(&[(Channel::X, 0), (Channel::Y, 1)])]);
-    let scatters = ScatterRule { seed: 0 }.candidates(&schema);
+    let scatters = ScatterRule { seed: 0 }.candidates(&schema).bindings;
     assert_eq!(scatters, [binding(&[(Channel::X, 2), (Channel::Y, 3)])]);
 }
 
@@ -381,12 +381,109 @@ fn candidates_are_capped_on_wide_data() {
         csv.push_str(&cells.join(","));
         csv.push('\n');
     }
-    let schema = table(&csv).schema;
-    // 40 columns give 780 pairs.
+    let data = table(&csv);
+    // 40 columns give 780 pairs; the rest are counted, not listed (ADR-0016).
+    let scatters = ScatterRule { seed: 0 }.candidates(&data.schema);
+    assert_eq!(scatters.bindings.len(), MAX_CANDIDATES_PER_KIND);
+    assert_eq!(scatters.omitted, 780 - MAX_CANDIDATES_PER_KIND as u64);
+    // 40 * 39 * 38 / 2 = 29,640 bubble charts: counting stops at the limit.
+    let bubbles = BubbleRule { seed: 0 }.candidates(&data.schema);
+    assert_eq!(bubbles.bindings.len(), MAX_CANDIDATES_PER_KIND);
+    assert_eq!(bubbles.omitted, MAX_OMITTED_COUNT);
+    // The evaluation adds them up per kind and says when counting stopped.
+    let evaluation = evaluate(&data, 0);
+    let scatter = evaluation
+        .omitted
+        .iter()
+        .find(|o| o.kind == ChartKind::Scatter)
+        .expect("omitted scatter plots");
     assert_eq!(
-        ScatterRule { seed: 0 }.candidates(&schema).len(),
-        MAX_CANDIDATES_PER_KIND
+        (scatter.count, scatter.at_least),
+        (
+            780 - MAX_CANDIDATES_PER_KIND as u64 + MAX_OMITTED_COUNT,
+            true
+        )
     );
+    // Five rows give no categories, so no bars or pies are left out.
+    assert!(evaluation.omitted.iter().all(|o| matches!(
+        o.kind,
+        ChartKind::Scatter | ChartKind::Histogram | ChartKind::Line
+    )));
+}
+
+#[test]
+fn nothing_is_omitted_below_the_cap() {
+    let evaluation = evaluate(&sales(), 0);
+    assert_eq!(evaluation.omitted, []);
+    let candidates = BarRule.candidates(&sales().schema);
+    assert_eq!(candidates.omitted, 0);
+}
+
+#[test]
+fn failing_bindings_beyond_the_cap_are_counted() {
+    // 51 categorical columns of one value each: every bar candidate fails
+    // (one category), so 50 are listed and one is counted.
+    let header: Vec<String> = (0..51).map(|i| format!("c{i}")).collect();
+    let row: Vec<&str> = (0..51).map(|_| "a").collect();
+    let csv = format!(
+        "{}\n{}\n{}\n",
+        header.join(","),
+        row.join(","),
+        row.join(",")
+    );
+    let candidates = BarRule.candidates(&table(&csv).schema);
+    assert_eq!(candidates.bindings.len(), MAX_CANDIDATES_PER_KIND);
+    assert_eq!((candidates.omitted, candidates.at_least), (1, false));
+}
+
+/// A table of `columns` text columns with the given values per row.
+fn text_columns(columns: usize, rows: &[&str]) -> Table {
+    let header: Vec<String> = (0..columns).map(|i| format!("c{i}")).collect();
+    let mut csv = header.join(",");
+    csv.push('\n');
+    for value in rows {
+        csv.push_str(&vec![*value; columns].join(","));
+        csv.push('\n');
+    }
+    table(&csv)
+}
+
+#[test]
+fn failing_bindings_never_crowd_out_a_passing_one() {
+    // More failing columns (one category each) than MAX_OMITTED_COUNT can
+    // count, then one column that passes: it is still found.
+    let failing = MAX_OMITTED_COUNT as usize + MAX_CANDIDATES_PER_KIND + 10;
+    let header: Vec<String> = (0..=failing).map(|i| format!("c{i}")).collect();
+    let row = |last: &str| {
+        let mut cells = vec!["a"; failing];
+        cells.push(last);
+        cells.join(",")
+    };
+    let csv = format!("{}\n{}\n{}\n", header.join(","), row("x"), row("y"));
+    let candidates = BarRule.candidates(&table(&csv).schema);
+    assert!(
+        candidates
+            .bindings
+            .contains(&binding(&[(Channel::X, failing)]))
+    );
+    assert_eq!(candidates.omitted, MAX_OMITTED_COUNT);
+    assert!(candidates.at_least);
+}
+
+#[test]
+fn wide_data_is_listed_quickly() {
+    // 2,000 categorical columns that pass, no numeric one: a bubble chart
+    // needs numbers, so nothing is walked at all.
+    let wide = text_columns(2_000, &["a", "b", "a"]);
+    let bubbles = BubbleRule { seed: 0 }.candidates(&wide.schema);
+    assert_eq!(bubbles, kaleidata_core::Candidates::default());
+    // A heatmap pairs them: about two million pairs. Listing stops once 50
+    // pass and 10,000 more are counted, and says the count is a lower bound.
+    // (The step limit is tested in `rules::conditions`.)
+    let heatmaps = HeatmapRule.candidates(&wide.schema);
+    assert_eq!(heatmaps.bindings.len(), MAX_CANDIDATES_PER_KIND);
+    assert_eq!(heatmaps.omitted, MAX_OMITTED_COUNT);
+    assert!(heatmaps.at_least);
 }
 
 #[test]
@@ -459,10 +556,14 @@ fn failing_columns_do_not_crowd_out_passing_ones() {
         writeln!(csv, "g{}", row % 3).expect("string");
     }
     let table = table(&csv);
-    let candidates = BarRule.candidates(&table.schema);
+    let candidates = BarRule.candidates(&table.schema).bindings;
     assert!(candidates.contains(&binding(&[(Channel::X, 60)])));
-    // Failing ones are listed too, with a cap.
+    // Failing ones are listed too, with a cap; the rest are counted.
     assert_eq!(candidates.len(), 1 + MAX_CANDIDATES_PER_KIND);
+    assert_eq!(
+        BarRule.candidates(&table.schema).omitted,
+        60 - MAX_CANDIDATES_PER_KIND as u64
+    );
     let evaluation = evaluate(&table, 0);
     assert_eq!(specs_of(&evaluation, ChartKind::Bar).len(), 1);
 }
@@ -584,7 +685,7 @@ fn histogram_of_integers_has_a_bin_per_value_at_most() {
 fn histogram_needs_enough_distinct_values() {
     // One row.
     assert_eq!(
-        HistogramRule.candidates(&numbers(&["1"]).schema),
+        HistogramRule.candidates(&numbers(&["1"]).schema).bindings,
         [Binding::default()]
     );
     assert_eq!(
@@ -616,6 +717,7 @@ fn histogram_needs_enough_distinct_values() {
     assert!(
         HistogramRule
             .candidates(&missing.schema)
+            .bindings
             .iter()
             .all(|b| b.channels.is_empty())
     );
@@ -952,11 +1054,14 @@ fn series_left_after_skipping_missing_rows_are_counted() {
     // `b` only appears where the category is missing: one series is left.
     let one_series = table("c,s,n\na,x,1\nb,x,2\n,y,3\n,y,4\n");
     let listed = |table: &Table| {
-        SeriesBarRule.candidates(&table.schema).contains(&binding(&[
-            (Channel::X, 0),
-            (Channel::Color, 1),
-            (Channel::Y, 2),
-        ]))
+        SeriesBarRule
+            .candidates(&table.schema)
+            .bindings
+            .contains(&binding(&[
+                (Channel::X, 0),
+                (Channel::Color, 1),
+                (Channel::Y, 2),
+            ]))
     };
     // Both tables pass the schema conditions; only building finds out.
     assert!(listed(&one_series));

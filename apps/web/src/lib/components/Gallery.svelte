@@ -18,7 +18,7 @@
 		<p data-testid="gallery-empty">このデータで描けるグラフはありませんでした。</p>
 	{/each}
 </div>
-<RejectedList rejected={analysis.rejected} schema={analysis.schema} />
+<RejectedList rejected={analysis.rejected} omitted={analysis.omitted} schema={analysis.schema} />
 
 <style>
 	.gallery {

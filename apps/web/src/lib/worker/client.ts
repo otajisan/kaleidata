@@ -1,5 +1,5 @@
 import { transfer, wrap, type Remote } from 'comlink';
-import { isValidSpec } from '../spec';
+import { isOmitted, isRejected, isValidSpec } from '../spec';
 import type { AnalyzeErrorKind, AnalyzeResult, CoreApi } from './core-api';
 
 /** A connection to the core worker. */
@@ -146,9 +146,17 @@ export class CoreClient {
 			return result;
 		}
 		const specs = result.analysis.specs.filter(isValidSpec);
+		// The debug lists are optional: malformed entries are dropped, not fatal.
+		const list = <T>(value: unknown, isValid: (item: unknown) => item is T): T[] =>
+			Array.isArray(value) ? value.filter(isValid) : [];
 		return {
 			...result,
-			analysis: { ...result.analysis, specs },
+			analysis: {
+				...result.analysis,
+				specs,
+				rejected: list(result.analysis.rejected, isRejected),
+				omitted: list(result.analysis.omitted, isOmitted)
+			},
 			droppedSpecs: result.analysis.specs.length - specs.length
 		};
 	}

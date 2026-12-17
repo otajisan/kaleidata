@@ -41,13 +41,14 @@ kaleidata は、JSON / CSV / TSV などのデータをブラウザにドラッ�
 
 ### グラフの判定と生成
 
-グラフの種類ごとに、次の trait を実装する（`crates/core/src/rule.rs`。形式と理由は ADR-0004）:
+グラフの種類ごとに、次の trait を実装する（`crates/core/src/rule.rs`。形式と理由は ADR-0004 と ADR-0016）:
 
 ```rust
 pub trait ChartRule {
     fn kind(&self) -> ChartKind;
-    /// スキーマ（列の型・カーディナリティ・欠損率など）から、成立しうる列の割り当てを列挙する
-    fn candidates(&self, schema: &Schema) -> Vec<Binding>;
+    /// スキーマ（列の型・カーディナリティ・欠損率など）から、成立しうる列の割り当てを列挙する。
+    /// 上限で打ち切った割り当ての数も返す（ADR-0016）
+    fn candidates(&self, schema: &Schema) -> Candidates;
     /// 実データで ChartSpec を作る。表現できなければ理由つきで Err
     fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable>;
 }

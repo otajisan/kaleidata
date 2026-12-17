@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Rejected, Schema } from '../spec';
-import { bindingText, reasonText } from './reasons';
+import type { Omitted, Rejected, Schema } from '../spec';
+import { bindingText, groupByKind, omittedText, reasonText, summaryText } from './reasons';
 
 const schema: Schema = {
 	row_count: 10,
@@ -38,9 +38,19 @@ describe('reasonText', () => {
 		);
 	});
 
-	it('explains why a quantity is not split into a pie', () => {
+	it('explains why a quantity is not split into parts of a whole', () => {
 		expect(reasonText(rejected({ reason: 'not_additive', column: 1 }), schema)).toBe(
-			'「n」は合計しても意味のない量（単価・率など）なので、円グラフにしません'
+			'「n」は合計しても意味のない量（単価・率など）なので、全体に占める割合では表しません'
+		);
+	});
+
+	it('shows column names as they are, without interpreting them', () => {
+		const hostile: Schema = {
+			row_count: 1,
+			columns: [{ ...schema.columns[0], name: '<b>x</b> {a|y}' }]
+		};
+		expect(reasonText(rejected({ reason: 'not_numeric', column: 0 }), hostile)).toBe(
+			'「<b>x</b> {a|y}」が数値ではありません'
 		);
 	});
 
@@ -50,8 +60,64 @@ describe('reasonText', () => {
 });
 
 describe('bindingText', () => {
-	it('lists the column names of the candidate', () => {
-		expect(bindingText(rejected({ reason: 'x' }, { x: 0, y: 1 }), schema)).toBe('id × n');
-		expect(bindingText(rejected({ reason: 'x' }, {}), schema)).toBe('全体');
+	it('lists the column names of the candidate with their roles', () => {
+		expect(bindingText(rejected({ reason: 'x' }, { x: 0, y: 1 }), schema)).toBe(
+			'横軸: id、縦軸: n'
+		);
+		expect(bindingText(rejected({ reason: 'x' }, { color: 0, detail: 1 }), schema)).toBe(
+			'色: id、内訳: n'
+		);
+		expect(bindingText(rejected({ reason: 'x' }, {}), schema)).toBe('データ全体');
+	});
+});
+
+describe('groupByKind', () => {
+	const pie: Rejected = {
+		kind: 'pie',
+		binding: { channels: { color: 0 } },
+		reason: { reason: 'x' }
+	};
+	const bar = rejected({ reason: 'y' });
+	const omitted: Omitted[] = [
+		{ kind: 'scatter', count: 730, at_least: false },
+		{ kind: 'bar', count: 10, at_least: false }
+	];
+
+	it('groups by kind in a fixed order, with the omitted count of each kind', () => {
+		const groups = groupByKind([pie, bar, bar], omitted);
+		expect(groups.map((g) => [g.kind, g.rejected.length, g.omitted?.count ?? 0])).toEqual([
+			['bar', 2, 10],
+			['scatter', 0, 730],
+			['pie', 1, 0]
+		]);
+	});
+
+	it('leaves out kinds with nothing to show', () => {
+		expect(groupByKind([], [])).toEqual([]);
+		expect(groupByKind([], [{ kind: 'line', count: 0, at_least: false }])).toEqual([]);
+	});
+});
+
+describe('summaryText and omittedText', () => {
+	it('counts the rejected candidates and the ones never tried', () => {
+		expect(summaryText([rejected({ reason: 'x' })], [])).toBe('表示できなかった候補（1 件）');
+		expect(
+			summaryText(
+				[],
+				[
+					{ kind: 'scatter', count: 10_730, at_least: true },
+					{ kind: 'bar', count: 10, at_least: false }
+				]
+			)
+		).toBe('表示できなかった候補（0 件、試していない候補 10,740 件以上）');
+	});
+
+	it('says "at least" when counting stopped', () => {
+		expect(omittedText({ kind: 'bar', count: 10, at_least: false })).toBe(
+			'候補が多いため、ほかの 10 件は試していません'
+		);
+		expect(omittedText({ kind: 'scatter', count: 10_000, at_least: true })).toBe(
+			'候補が多いため、ほかの 10,000 件以上は試していません'
+		);
 	});
 });
