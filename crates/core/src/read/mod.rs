@@ -9,7 +9,8 @@ mod header;
 mod json;
 
 pub use delimited::{Delimited, DelimitedOptions, Delimiter, read_delimited};
-pub use json::read_json;
+pub(crate) use json::looks_like_ndjson;
+pub use json::{MAX_JSON_PATH, read_json, read_ndjson};
 
 use std::collections::{HashMap, HashSet};
 
@@ -124,9 +125,11 @@ impl Builder {
         Ok(())
     }
 
-    /// Number of columns so far.
-    fn width(&self) -> usize {
-        self.columns.len()
+    /// Drops the columns whose entry in `kept` is false.
+    fn retain_columns(&mut self, kept: &[bool]) {
+        let mut kept = kept.iter();
+        self.columns
+            .retain(|_| kept.next().copied().unwrap_or(true));
     }
 
     /// Finishes the table with at least `min_width` columns, named from `header`.

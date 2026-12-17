@@ -40,6 +40,28 @@ fn reads_json_when_text_starts_with_a_bracket() {
 }
 
 #[test]
+fn reads_one_json_value_per_line_as_ndjson() {
+    let analysis =
+        analyze(include_str!("../../../fixtures/json/events.ndjson"), 1).expect("readable");
+    assert_eq!(analysis.format, InputFormat::Ndjson);
+    assert!(analysis.specs.iter().any(|s| s.kind == ChartKind::Bar));
+    let arrays = analyze("[1, 2]\n[3, 4]\n", 0).expect("readable");
+    assert_eq!(arrays.format, InputFormat::Ndjson);
+    assert_eq!(arrays.schema.row_count, 2);
+}
+
+#[test]
+fn json_over_several_lines_is_not_ndjson() {
+    let analysis = analyze("{\n\"a\": 1\n}", 0).expect("readable");
+    assert_eq!(analysis.format, InputFormat::Json);
+    let broken = analyze("[\n{\"a\": 1}\n{\"a\": 2}\n]", 0).map(|_| ());
+    assert!(matches!(broken, Err(Error::InvalidJson { .. })));
+    // The first line is fine, so the broken one is reported.
+    let broken = analyze("{\"a\": 1}\n{\"a\": ", 0).map(|_| ());
+    assert!(matches!(broken, Err(Error::InvalidJson { line: 2, .. })));
+}
+
+#[test]
 fn ignores_a_byte_order_mark_and_leading_whitespace() {
     let analysis = analyze("\u{feff}\n  [{\"a\": 1}, {\"a\": 2}]", 0).expect("readable");
     assert_eq!(analysis.format, InputFormat::Json);

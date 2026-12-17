@@ -71,6 +71,13 @@ test('the picker can be opened with the keyboard', async ({ page }) => {
 	await expect(page.getByTestId('chart-card')).not.toHaveCount(0);
 });
 
+test('an NDJSON file with nested objects is read', async ({ page }) => {
+	await open(page);
+	await page.getByTestId('file-input').setInputFiles(fixture('json/events.ndjson').pathname);
+	await expect(page.getByTestId('load-summary')).toContainText('6 行 × 4 列');
+	await expect(page.getByTestId('gallery')).toContainText('user.plan');
+});
+
 test('a Shift_JIS file is decoded', async ({ page }) => {
 	await open(page);
 	await drop(page, 'encoding/shift_jis.csv', 'shift_jis.csv');

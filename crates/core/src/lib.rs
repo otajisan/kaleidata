@@ -39,7 +39,9 @@ pub use error::{Error, Result};
 pub use histogram::{Bins, histogram};
 pub use infer::{TYPE_THRESHOLD, infer};
 pub use rank::{rank, score};
-pub use read::{Delimited, DelimitedOptions, Delimiter, RawTable, read_delimited, read_json};
+pub use read::{
+    Delimited, DelimitedOptions, Delimiter, RawTable, read_delimited, read_json, read_ndjson,
+};
 pub use rule::{Binding, Candidates, ChartRule, Unrepresentable};
 pub use rules::{Evaluation, Omitted, Rejected, basic_rules, evaluate};
 pub use schema::{ColumnProfile, DataType, MeasureType, Schema};

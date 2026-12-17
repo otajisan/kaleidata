@@ -1,0 +1,15 @@
+[
+  {
+    "id": 1,
+    "user": { "name": "Aoi", "address": { "city": "North" } },
+    "items": [{ "sku": "x", "n": 2 }],
+    "total": 12.5
+  },
+  {
+    "id": 2,
+    "user": { "name": "Ren", "address": { "city": "South", "zip": "000-0000" } },
+    "items": [],
+    "total": 3
+  },
+  { "id": 3, "user": null, "total": 7.25 }
+]

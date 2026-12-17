@@ -39,3 +39,4 @@ kaleidata の設計判断を記録する場所です。ライブラリの選定�
 | [0014](0014-bubble.md) | バブルチャートは散布図に size チャネルを足して表し、大きさは面積で値を表す | Accepted |
 | [0015](0015-treemap.md) | ツリーマップは treemap の種類として足し、内側の階層は detail チャネルで表す | Accepted |
 | [0016](0016-omitted-candidates.md) | 上限で打ち切った候補は作らずに数え、ChartRule::candidates の戻り値で返す | Accepted |
+| [0017](0017-nested-json.md) | ネストした JSON はパスの列に展開し、行の中の配列は文字列のまま残す | Accepted |

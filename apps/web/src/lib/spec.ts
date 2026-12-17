@@ -102,6 +102,7 @@ export interface Omitted {
 
 export type InputFormat =
 	| { type: 'json' }
+	| { type: 'ndjson' }
 	| { type: 'delimited'; delimiter: 'comma' | 'tab' | 'semicolon' | 'pipe'; has_header: boolean };
 
 export interface Analysis {

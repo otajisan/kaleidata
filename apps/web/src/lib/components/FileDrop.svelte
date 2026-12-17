@@ -56,7 +56,7 @@
 	ondragleave={() => (dragging = false)}
 	{ondrop}
 >
-	<p>CSV・TSV・JSON のファイルをここにドロップしてください。</p>
+	<p>CSV・TSV・JSON・NDJSON のファイルをここにドロップしてください。</p>
 	<button type="button" {disabled} onclick={() => input?.click()}>ファイルを選ぶ</button>
 	<input
 		bind:this={input}
