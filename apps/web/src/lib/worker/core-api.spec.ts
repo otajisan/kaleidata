@@ -136,6 +136,10 @@ describe('createCoreApi', () => {
 		const max = { channels: { x: 0, y: 2 }, aggregate: 'max' } as const;
 		const edited = await api.rebuild({ kind: 'bar', binding: max, seed: 1 });
 		expect(edited.status === 'ok' && edited.spec.encodings[1]?.aggregate).toBe('max');
+		// An unbound channel is left out, not read as column 0.
+		const unbound = { channels: { x: 0, y: undefined } };
+		const counted = await api.rebuild({ kind: 'bar', binding: unbound, seed: 1 });
+		expect(counted.status === 'ok' && counted.spec.encodings[1]?.aggregate).toBe('count');
 		const same = { channels: { x: 0, color: 0 } };
 		await expect(api.rebuild({ kind: 'bar', binding: same, seed: 1 })).resolves.toEqual({
 			status: 'rejected',

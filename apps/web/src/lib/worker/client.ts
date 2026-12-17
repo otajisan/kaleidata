@@ -178,7 +178,8 @@ export class CoreClient {
 	 * Builds one chart of the last file analyzed from an edited binding
 	 * (ADR-0020). Never rejects. A worker that fails or runs past the time
 	 * limit is stopped, and its file is gone with it: later calls give
-	 * `no_table` until a file is analyzed again.
+	 * `no_table` until a file is analyzed again. Do not call it while `analyze`
+	 * runs: the binding would be applied to the new file.
 	 */
 	async rebuild(
 		kind: ChartKind,

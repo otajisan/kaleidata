@@ -129,8 +129,11 @@ export function createCoreApi(ready: Promise<unknown>): CoreApi {
 			if (broken) return INTERNAL;
 			try {
 				await ready;
-				const channels = Object.keys(binding.channels);
-				const columns = Uint32Array.from(Object.values(binding.channels));
+				// An `undefined` column means an unbound channel; in the typed array it
+				// would become column 0.
+				const bound = Object.entries(binding.channels).filter(([, column]) => column !== undefined);
+				const channels = bound.map(([channel]) => channel);
+				const columns = Uint32Array.from(bound.map(([, column]) => column));
 				const json = rebuild(kind, channels.join(), columns, binding.aggregate ?? '', seed >>> 0);
 				const outcome = JSON.parse(json) as RebuildResult;
 				if (outcome.status === 'error' && outcome.kind !== 'no_table') return INTERNAL;
