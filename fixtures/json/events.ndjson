@@ -1,0 +1,7 @@
+{"time":"2024-01-03T09:00:00","kind":"view","user":{"plan":"free"},"ms":120}
+{"time":"2024-01-03T09:05:00","kind":"click","user":{"plan":"free"},"ms":35}
+{"time":"2024-01-03T09:07:00","kind":"view","user":{"plan":"pro"},"ms":98}
+
+{"time":"2024-01-03T10:00:00","kind":"view","user":{"plan":"pro"},"ms":143}
+{"time":"2024-01-03T10:30:00","kind":"click","user":{"plan":"free"},"ms":41}
+{"time":"2024-01-03T11:00:00","kind":"save","user":{"plan":"pro"},"ms":210}

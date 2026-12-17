@@ -1,6 +1,6 @@
 //! Reading JSON into a raw table.
 
-use kaleidata_core::{Error, RawTable, read_json};
+use kaleidata_core::{Error, RawTable, read_json, read_ndjson};
 use proptest::prelude::*;
 
 fn cells(table: &RawTable, column: usize) -> Vec<Option<&str>> {
@@ -55,13 +55,14 @@ fn reads_array_of_scalars_as_one_column() {
 }
 
 #[test]
-fn keeps_big_integers_nested_values_and_unicode() {
+fn keeps_big_integers_arrays_and_unicode() {
     let table =
         read_json(include_str!("../../../fixtures/json/mixed_cells.json")).expect("readable");
-    assert_eq!(table.names(), ["id", "tags", "meta", "名前"]);
+    assert_eq!(table.names(), ["id", "tags", "meta.k", "名前", "meta"]);
     assert_eq!(cells(&table, 0), [Some("9007199254740993"), Some("1e3")]);
     assert_eq!(cells(&table, 1), [Some(r#"["a", "b"]"#), Some("[]")]);
-    assert_eq!(cells(&table, 2), [Some(r#"{ "k": 1 }"#), Some("{}")]);
+    assert_eq!(cells(&table, 2), [Some("1"), None]);
+    assert_eq!(cells(&table, 4), [None, Some("{}")]);
     assert_eq!(cells(&table, 3), [Some("テスト"), Some("改行\nあり")]);
 }
 
@@ -100,7 +101,7 @@ fn null_rows_are_skipped_and_bom_is_ignored() {
 #[test]
 fn empty_inputs_are_rejected() {
     for input in [
-        "", "  \n", "[]", "[null]", "\u{feff}", "[{}, {}]", "[[]]", "[[], []]",
+        "", "  \n", "[]", "[null]", "\u{feff}", "[{}, {}]", "[[]]", "[[], []]", "{}",
     ] {
         assert_eq!(read_json(input), Err(Error::EmptyInput), "{input:?}");
     }
@@ -109,7 +110,7 @@ fn empty_inputs_are_rejected() {
 #[test]
 fn unsupported_shapes_are_rejected() {
     for input in [
-        r#"{"a": 1}"#,
+        r#"{"a": [{"x": 1}], "b": [{"y": 1}]}"#,
         "1",
         r#""text""#,
         r#"[{"a": 1}, [1]]"#,
@@ -167,7 +168,141 @@ fn debug_output_has_no_user_data() {
     assert!(!format!("{table:?}").contains("secret"));
 }
 
+#[test]
+fn nested_objects_become_columns_named_by_path() {
+    let table = read_json(include_str!("../../../fixtures/json/nested.json")).expect("readable");
+    assert_eq!(
+        table.names(),
+        [
+            "id",
+            "user.name",
+            "user.address.city",
+            "items",
+            "total",
+            "user.address.zip"
+        ]
+    );
+    assert_eq!(table.row_count(), 3);
+    assert_eq!(cells(&table, 1), [Some("Aoi"), Some("Ren"), None]);
+    assert_eq!(cells(&table, 2), [Some("North"), Some("South"), None]);
+    // Arrays inside a row stay JSON text.
+    assert_eq!(
+        cells(&table, 3),
+        [Some(r#"[{ "sku": "x", "n": 2 }]"#), Some("[]"), None]
+    );
+}
+
+#[test]
+fn paths_never_merge_with_keys_that_contain_dots() {
+    let table = read_json(r#"[{"a.b": 1, "a": {"b": 2}}, {"a": {"b": 3}}]"#).expect("readable");
+    assert_eq!(table.names(), ["a.b", "a.b_2"]);
+    assert_eq!(cells(&table, 0), [Some("1"), None]);
+    assert_eq!(cells(&table, 1), [Some("2"), Some("3")]);
+}
+
+#[test]
+fn a_key_with_both_objects_and_scalars_keeps_both() {
+    let table = read_json(r#"[{"a": 1}, {"a": {"b": 2}}, {"a": null}]"#).expect("readable");
+    assert_eq!(table.names(), ["a", "a.b"]);
+    assert_eq!(cells(&table, 0), [Some("1"), None, None]);
+    assert_eq!(cells(&table, 1), [None, Some("2"), None]);
+}
+
+#[test]
+fn null_in_place_of_an_object_adds_no_column() {
+    let table = read_json(r#"[{"a": null, "n": null}, {"a": {"b": 2}}]"#).expect("readable");
+    // `n` is never an object, so its (empty) column stays.
+    assert_eq!(table.names(), ["n", "a.b"]);
+    assert_eq!(cells(&table, 1), [None, Some("2")]);
+}
+
+#[test]
+fn duplicate_keys_keep_the_last_value_when_nested() {
+    let table = read_json(r#"[{"a": {"x": 1}, "a": {"y": 2, "y": 3}}]"#).expect("readable");
+    assert_eq!(table.names(), ["a.y"]);
+    assert_eq!(cells(&table, 0), [Some("3")]);
+}
+
+#[test]
+fn objects_below_the_deepest_path_stay_text() {
+    let nest = |depth: usize| {
+        let open: String = (1..=depth).map(|i| format!(r#"{{"k{i}":"#)).collect();
+        format!("[{open}1{}]", "}".repeat(depth))
+    };
+    let table = read_json(&nest(8)).expect("readable");
+    assert_eq!(table.names(), ["k1.k2.k3.k4.k5.k6.k7.k8"]);
+    assert_eq!(cells(&table, 0), [Some("1")]);
+    let table = read_json(&nest(9)).expect("readable");
+    assert_eq!(table.names(), ["k1.k2.k3.k4.k5.k6.k7.k8"]);
+    assert_eq!(cells(&table, 0), [Some(r#"{"k9":1}"#)]);
+}
+
+#[test]
+fn an_object_with_one_array_of_objects_is_that_array() {
+    let table =
+        read_json(r#"{"total": 2, "tags": ["a"], "none": [], "data": [{"a": 1}, null, {"a": 2}]}"#)
+            .expect("readable");
+    assert_eq!(table.names(), ["a"]);
+    assert_eq!(cells(&table, 0), [Some("1"), Some("2")]);
+}
+
+#[test]
+fn an_object_without_records_is_one_row() {
+    let table = read_json(r#"{"a": {"b": 1}, "c": [1, 2]}"#).expect("readable");
+    assert_eq!(table.names(), ["a.b", "c"]);
+    assert_eq!(table.row_count(), 1);
+    assert_eq!(cells(&table, 1), [Some("[1, 2]")]);
+}
+
+#[test]
+fn reads_ndjson_and_skips_blank_lines() {
+    let table =
+        read_ndjson(include_str!("../../../fixtures/json/events.ndjson")).expect("readable");
+    assert_eq!(table.names(), ["time", "kind", "user.plan", "ms"]);
+    assert_eq!(table.row_count(), 6);
+    let table = read_ndjson("\u{feff}{\"a\":1}\r\n\r\n  \nnull\n{\"a\":2}").expect("readable");
+    assert_eq!(cells(&table, 0), [Some("1"), Some("2")]);
+}
+
+#[test]
+fn ndjson_errors_name_the_line_without_content() {
+    let error = read_ndjson("{\"a\":1}\n\n{\"secret\":\n").expect_err("invalid");
+    assert!(
+        matches!(error, Error::InvalidJson { line: 3, .. }),
+        "{error:?}"
+    );
+    assert!(!error.to_string().contains("secret"));
+    assert_eq!(read_ndjson(" \n"), Err(Error::EmptyInput));
+    assert!(matches!(
+        read_ndjson("{\"a\":1}\n[1]"),
+        Err(Error::UnsupportedJson { .. })
+    ));
+}
+
 proptest! {
+    #[test]
+    fn ndjson_never_panics(input in r#"[\[\]{}",:.0-9a-c ntrue\n\r]{0,60}"#) {
+        if let Ok(table) = read_ndjson(&input) {
+            prop_assert_eq!(table.names().len(), table.columns().len());
+            prop_assert!(table.columns().iter().all(|c| c.len() == table.row_count()));
+        }
+    }
+
+    #[test]
+    fn ndjson_reads_the_same_as_an_array(
+        rows in proptest::collection::vec(("[a-c]", "[a-c.]{1,3}", any::<i32>()), 2..8)) {
+        let lines: Vec<String> = rows
+            .iter()
+            .map(|(outer, inner, n)| format!(r#"{{"{outer}":{{"{inner}":{n}}}}}"#))
+            .collect();
+        let array = read_json(&format!("[{}]", lines.join(","))).expect("readable");
+        let ndjson = read_ndjson(&lines.join("\n")).expect("readable");
+        prop_assert!(array == ndjson);
+        // Every value survives somewhere.
+        let present: usize = array.columns().iter().map(|c| c.iter().flatten().count()).sum();
+        prop_assert_eq!(present, rows.len());
+    }
+
     #[test]
     fn never_panics_on_arbitrary_text(input in any::<String>()) {
         let _ = read_json(&input);

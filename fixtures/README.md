@@ -22,3 +22,5 @@
 | `json/arrays.json` | 配列の配列（1 行目がヘッダー） |
 | `json/scalars.json` | 数値の配列 |
 | `json/mixed_cells.json` | 2^53 を超える整数、セルの中の配列・オブジェクト、日本語のキー |
+| `json/nested.json` | ネストしたオブジェクト、行の中の配列、オブジェクトの代わりの `null` |
+| `json/events.ndjson` | NDJSON（1 行に 1 つのオブジェクト）。ネストと空行を含む |

@@ -14,7 +14,15 @@ import type { ClientErrorKind } from './worker/client';
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 /** Extensions accepted, lower case with the dot. */
-export const ACCEPTED_EXTENSIONS = ['.csv', '.tsv', '.tab', '.txt', '.json'] as const;
+export const ACCEPTED_EXTENSIONS = [
+	'.csv',
+	'.tsv',
+	'.tab',
+	'.txt',
+	'.json',
+	'.ndjson',
+	'.jsonl'
+] as const;
 
 /** Value for the `accept` attribute of the file input. */
 export const ACCEPT_ATTRIBUTE = ACCEPTED_EXTENSIONS.join(',');
@@ -37,7 +45,7 @@ const MEGABYTE = 1024 * 1024;
 
 /** Message for each failure. Fixed text only: never interpolate user data. */
 export const LOAD_ERROR_MESSAGES: Record<LoadErrorKind, string> = {
-	unsupported_type: '対応していない形式です。CSV・TSV・JSON のファイルを選んでください。',
+	unsupported_type: '対応していない形式です。CSV・TSV・JSON・NDJSON のファイルを選んでください。',
 	too_large: `ファイルが大きすぎます。${MAX_FILE_BYTES / MEGABYTE} MB までのファイルを選んでください。`,
 	empty_input: 'ファイルにデータがありません。',
 	too_many_columns: '列が多すぎるため読み込めません。',
@@ -45,7 +53,7 @@ export const LOAD_ERROR_MESSAGES: Record<LoadErrorKind, string> = {
 	malformed_record: 'CSV / TSV の形式が正しくないため読み込めません。',
 	invalid_json: 'JSON の形式が正しくないため読み込めません。',
 	unsupported_json:
-		'この形の JSON には対応していません。オブジェクトの配列・配列の配列・値の配列に対応しています。',
+		'この形の JSON には対応していません。オブジェクトの配列・配列の配列・値の配列と、オブジェクトの配列を 1 つだけ含むオブジェクトに対応しています。',
 	internal: '読み込み中にエラーが発生しました。もう一度お試しください。',
 	timeout: '処理に時間がかかりすぎたため中止しました。'
 };

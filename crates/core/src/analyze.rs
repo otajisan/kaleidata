@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::infer::infer;
-use crate::read::{DelimitedOptions, Delimiter, read_delimited, read_json};
+use crate::read::{
+    DelimitedOptions, Delimiter, looks_like_ndjson, read_delimited, read_json, read_ndjson,
+};
 use crate::rules::{Omitted, Rejected, evaluate};
 use crate::schema::Schema;
 use crate::spec::ChartSpec;
@@ -14,8 +16,10 @@ use crate::spec::ChartSpec;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum InputFormat {
-    /// JSON (array of objects, arrays or scalars).
+    /// JSON (an array of objects, arrays or scalars, or an object).
     Json,
+    /// JSON Lines: one JSON value per line (ADR-0017).
+    Ndjson,
     /// CSV, TSV and similar.
     Delimited {
         /// Delimiter that was used.
@@ -56,8 +60,8 @@ impl std::fmt::Debug for Analysis {
 
 /// Reads decoded text and lists the charts it supports.
 ///
-/// Text whose first non-whitespace character is `[` or `{` is read as JSON;
-/// anything else as delimited text with the delimiter and header guessed.
+/// Text whose first non-whitespace character is `[` or `{` is read as JSON
+/// (or NDJSON, when it is one value per line); anything else as delimited text with the delimiter and header guessed.
 /// `seed` drives sampling, so the same input and seed give the same charts.
 pub fn analyze(text: &str, seed: u64) -> Result<Analysis> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -68,7 +72,14 @@ pub fn analyze(text: &str, seed: u64) -> Result<Analysis> {
         return Err(Error::EmptyInput);
     }
     let (raw, format) = if start.starts_with(['[', '{']) {
-        (read_json(start)?, InputFormat::Json)
+        match read_json(start) {
+            Ok(raw) => (raw, InputFormat::Json),
+            // Several values in a row are not one JSON text.
+            Err(Error::InvalidJson { .. }) if looks_like_ndjson(start) => {
+                (read_ndjson(start)?, InputFormat::Ndjson)
+            }
+            Err(error) => return Err(error),
+        }
     } else {
         // Drop whole lines of whitespace before the first record, but keep
         // the whitespace on the first record's own line.
