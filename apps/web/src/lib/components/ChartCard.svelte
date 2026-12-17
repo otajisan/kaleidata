@@ -35,12 +35,21 @@
 		}
 	});
 	const title = $derived(titled.title);
-	let cached: { spec: ChartSpec; option: ChartOption | null } | null = null;
+	let cached: { spec: ChartSpec; option: ChartOption | null; ok: boolean } | null = null;
 
-	/** The ECharts option of the spec, built once per spec; `null` for a table. */
-	function optionOf(spec: ChartSpec): ChartOption | null {
-		if (cached?.spec !== spec) cached = { spec, option: toOption(spec) };
-		return cached.option;
+	/**
+	 * The ECharts option of the spec (`null` for a table), built once per spec.
+	 * A failure is remembered too, so that it is not retried on every redraw.
+	 */
+	function optionOf(spec: ChartSpec): { option: ChartOption | null; ok: boolean } {
+		if (cached?.spec !== spec) {
+			try {
+				cached = { spec, option: toOption(spec), ok: true };
+			} catch {
+				cached = { spec, option: null, ok: false };
+			}
+		}
+		return cached;
 	}
 
 	onMount(() => {
@@ -55,18 +64,18 @@
 		return () => observer.disconnect();
 	});
 
-	// Draw while visible; dispose on leaving or when the spec changes.
+	// Draw while visible; dispose on leaving or when the spec changes. The
+	// effect writes `failed` but never reads it, so a failure does not re-run it.
 	$effect(() => {
 		const host = canvasHost;
 		failed = !titled.ok;
-		if (!visible || !host || failed) return;
-		let option: ChartOption | null;
-		try {
-			option = optionOf(spec);
-		} catch {
+		if (!titled.ok || !visible || !host) return;
+		const built = optionOf(spec);
+		if (!built.ok) {
 			failed = true;
 			return;
 		}
+		const option = built.option;
 		if (!option) return;
 		let disposed = false;
 		let dispose = () => {};

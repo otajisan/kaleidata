@@ -180,8 +180,18 @@ test('a file with 100 columns loads and scrolls without freezing the UI', async 
 	let steps = 0;
 	for (let y = 0; y < height; y += step) {
 		await page.evaluate((y) => window.scrollTo(0, y), y);
-		await page.evaluate(
-			() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
+		// Wait until every chart card on screen is drawn (or shows a failure),
+		// so that the drawing is inside the measured span.
+		await page.waitForFunction(
+			() =>
+				[...document.querySelectorAll('[data-testid="chart-card"]:not([data-kind="table"])')]
+					.filter((card) => {
+						const rect = card.getBoundingClientRect();
+						return rect.bottom > 0 && rect.top < window.innerHeight;
+					})
+					.every((card) => card.querySelector('canvas') || card.querySelector('.body > p')),
+			undefined,
+			{ timeout: 30_000 }
 		);
 		steps++;
 	}
