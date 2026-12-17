@@ -2,6 +2,7 @@ import type { Connect, Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { viewer } from './viewer-plugin.ts';
 
 /**
  * CSP for Web Worker scripts.
@@ -49,6 +50,7 @@ function workerCsp(): Plugin {
 export default defineConfig({
 	plugins: [
 		workerCsp(),
+		viewer(),
 		sveltekit({
 			compilerOptions: {
 				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.

@@ -1,0 +1,70 @@
+body {
+	margin: 1rem;
+	background: var(--surface, #fff);
+	color: var(--text, #191919);
+	font-family: system-ui, sans-serif;
+}
+
+main {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 30rem), 1fr));
+	gap: 1.5rem;
+}
+
+main.single {
+	display: block;
+	max-width: 80rem;
+	margin: 0 auto;
+}
+
+figure {
+	margin: 0;
+	min-width: 0;
+}
+
+figcaption {
+	margin-bottom: 0.5rem;
+	font-weight: bold;
+	overflow-wrap: anywhere;
+}
+
+.chart {
+	height: 22rem;
+}
+
+.single .chart {
+	height: 80vh;
+	min-height: 18rem;
+}
+
+.scroll {
+	max-height: 22rem;
+	overflow: auto;
+}
+
+.single .scroll {
+	max-height: none;
+}
+
+table {
+	border-collapse: collapse;
+	font-size: 0.875rem;
+}
+
+th,
+td {
+	padding: 0.25rem 0.5rem;
+	border-bottom: 1px solid var(--line, #e7e7e7);
+	text-align: left;
+	white-space: nowrap;
+}
+
+footer {
+	margin-top: 2rem;
+	color: var(--muted, #5c5c5c);
+	font-size: 0.75rem;
+}
+
+pre {
+	white-space: pre-wrap;
+}

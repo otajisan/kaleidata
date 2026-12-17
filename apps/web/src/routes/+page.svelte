@@ -44,11 +44,12 @@
 	}
 
 	onMount(() => {
-		// Start the worker and load the chart library now, so that loading a
-		// file needs no further requests.
+		// Start the worker and load everything that is imported lazily now, so
+		// that no request is made once a file is loaded.
 		void showVersion();
 		import('../lib/charts/echarts').catch(() => {});
 		import('../lib/charts/render').catch(() => {});
+		import('../lib/html').catch(() => {});
 		return () => client.terminate();
 	});
 
