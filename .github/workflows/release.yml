@@ -29,7 +29,7 @@ jobs:
           fetch-depth: 0
 
       - name: Check the tag
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push'
         run: |
           version="$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)"
           if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
@@ -41,14 +41,17 @@ jobs:
             exit 1
           fi
 
+      # Released files are built without caches, which other runs can write.
       - uses: ./.github/actions/build-wasm
+        with:
+          cache: 'false'
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-          cache: pnpm
+          package-manager-cache: false
 
       - run: pnpm install --frozen-lockfile
 
@@ -171,7 +174,7 @@ jobs:
 
   publish:
     needs: [web, binary, verify]
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -211,14 +214,25 @@ jobs:
         with:
           subject-checksums: release/SHA256SUMS
 
-      # A draft, so that nobody gets the files before they are checked. It comes
-      # before the image: if the release exists already, stop here.
+      # A draft, so that nobody gets the files before they are checked. When
+      # the job is run again, its draft is filled again; a published release is
+      # left alone.
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" release/* \
-            --draft --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
+          draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft || true)"
+          if [[ "$draft" == "false" ]]; then
+            echo "::error::$GITHUB_REF_NAME is published already."
+            exit 1
+          elif [[ "$draft" == "true" ]]; then
+            gh release upload "$GITHUB_REF_NAME" release/* --clobber
+          else
+            flags=()
+            [[ "$GITHUB_REF_NAME" == *-* ]] && flags+=(--prerelease)
+            gh release create "$GITHUB_REF_NAME" release/* "${flags[@]}" \
+              --draft --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
+          fi
 
       - name: Push the image
         id: image
@@ -230,7 +244,8 @@ jobs:
           # Not for pre-releases such as v1.0.0-rc.1.
           [[ "$GITHUB_REF_NAME" == *-* ]] || tags+=(-t "$IMAGE:latest")
           # The default builder cannot build for several platforms.
-          docker buildx create --use
+          docker buildx create --use \
+            --driver-opt 'image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c'
           docker buildx build --platform linux/amd64,linux/arm64 \
             "${tags[@]}" --push --metadata-file image.json .
           echo "digest=$(jq -r '."containerimage.digest"' image.json)" >>"$GITHUB_OUTPUT"

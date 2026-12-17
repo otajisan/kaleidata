@@ -1,6 +1,11 @@
 name: Build WASM bindings
 description: Installs the toolchain and writes apps/web/generated/ (ADR-0002).
 
+inputs:
+  cache:
+    description: Whether to restore and save caches. Turn off for released files.
+    default: 'true'
+
 runs:
   using: composite
   steps:
@@ -9,7 +14,8 @@ runs:
       shell: bash
       run: rustup toolchain install
 
-    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+    - if: inputs.cache == 'true'
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         key: wasm
 
@@ -27,6 +33,7 @@ runs:
 
     - name: Restore wasm-bindgen-cli
       id: bindgen-cache
+      if: inputs.cache == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cargo/bin/wasm-bindgen
@@ -42,7 +49,7 @@ runs:
     # Save right after installing, before any repository script runs, so that
     # a script cannot tamper with the cached binary.
     - name: Save wasm-bindgen-cli
-      if: steps.bindgen-cache.outputs.cache-hit != 'true'
+      if: inputs.cache == 'true' && steps.bindgen-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cargo/bin/wasm-bindgen
@@ -52,6 +59,7 @@ runs:
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version-file: .nvmrc
+        package-manager-cache: false
 
     - name: Build WASM bindings
       shell: bash
