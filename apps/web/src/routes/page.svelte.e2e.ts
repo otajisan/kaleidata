@@ -48,13 +48,26 @@ test('blocks requests to other origins', async ({ page, baseURL }) => {
 });
 
 // The page's <meta> CSP does not apply to workers, so the worker script must
-// carry its own CSP header (see WORKER_CSP in vite.config.ts and ADR-0001).
+// carry its own CSP header (see WORKER_CSP in headers.ts and ADR-0024).
 test('serves the worker script with a CSP header', async ({ page }) => {
 	const workerResponse = page.waitForResponse((res) => res.url().includes('/workers/'));
 	await page.goto('/');
 	const res = await workerResponse;
-	const csp = (await res.allHeaders())['content-security-policy'] ?? '';
+	const headers = await res.allHeaders();
+	const csp = headers['content-security-policy'] ?? '';
 	expect(csp).toContain("connect-src 'self'");
 	expect(csp).toContain("default-src 'none'");
 	expect(csp).toContain("worker-src 'none'");
+	// Joined with the CSP of pages, or sent twice, it would contain this too.
+	expect(csp).not.toContain('frame-ancestors');
+	expect(headers['cache-control']).toContain('immutable');
+});
+
+test('serves the page with headers a <meta> tag cannot set', async ({ page }) => {
+	const res = await page.goto('/');
+	const headers = (await res?.allHeaders()) ?? {};
+	expect(headers['content-security-policy']).toContain("frame-ancestors 'none'");
+	expect(headers['x-content-type-options']).toBe('nosniff');
+	expect(headers['referrer-policy']).toBe('no-referrer');
+	expect(headers['cache-control'] ?? '').not.toContain('immutable');
 });

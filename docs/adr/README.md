@@ -46,3 +46,4 @@ kaleidata の設計判断を記録する場所です。ライブラリの選定�
 | [0021](0021-chart-edit.md) | 見た目の編集は ChartSpec の外に持ち、データの編集はコアで作り直す | Accepted |
 | [0022](0022-export-html.md) | HTML は ECharts 入りのビューアーと ChartSpec を 1 つのファイルにまとめ、CSP で通信を止める | Accepted |
 | [0023](0023-bulk-export.md) | 一括の書き出しは UI スレッドで 1 件ずつ描き、fflate で zip にまとめる | Accepted |
+| [0024](0024-hosting-and-headers.md) | 公式サイトは Cloudflare で公開し、HTTP ヘッダーは 1 か所の定義から作る | Accepted |

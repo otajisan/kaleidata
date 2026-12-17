@@ -1,55 +1,45 @@
-import type { Connect, Plugin } from 'vite';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { headersFile, headersFor, WORKER_CSP } from './headers.ts';
 import { viewer } from './viewer-plugin.ts';
 
-/**
- * CSP for Web Worker scripts.
- *
- * A worker loaded from a same-origin URL does not inherit the page's CSP; its
- * policy comes from the HTTP headers of the worker script itself. The page's
- * <meta> CSP therefore does not protect the worker, which is where user data is
- * processed (ADR-0001). Static hosting must send this header for worker scripts
- * too (see CLAUDE.md); the dev and preview servers do so via the plugin below.
- */
-export const WORKER_CSP = [
-	"default-src 'none'",
-	"script-src 'self' 'wasm-unsafe-eval'",
-	"connect-src 'self'",
-	// Nested workers would not get this header, so forbid them.
-	"worker-src 'none'",
-	"base-uri 'none'"
-].join('; ');
-
-/** Returns true for requests that load a Web Worker script. */
-export function isWorkerScriptRequest(url: string): boolean {
-	// dev: /src/lib/worker/core.worker.ts?worker_file&type=module
-	// build/preview: /_app/immutable/workers/core.worker-<hash>.js
-	return url.includes('worker_file') || url.includes('/_app/immutable/workers/');
+/** Returns true for requests that load a Web Worker script from the dev server. */
+function isDevWorkerRequest(url: string): boolean {
+	// /src/lib/worker/core.worker.ts?worker_file&type=module
+	return url.includes('worker_file');
 }
 
-function workerCsp(): Plugin {
-	const middleware: Connect.NextHandleFunction = (req, res, next) => {
-		if (req.url && isWorkerScriptRequest(req.url)) {
-			res.setHeader('Content-Security-Policy', WORKER_CSP);
-		}
-		next();
-	};
+/** Sends the headers of headers.ts in dev and preview, and writes `_headers`. */
+function httpHeaders(): Plugin {
 	return {
-		name: 'kaleidata:worker-csp',
+		name: 'kaleidata:http-headers',
 		configureServer(server) {
-			server.middlewares.use(middleware);
+			server.middlewares.use((req, res, next) => {
+				if (req.url && isDevWorkerRequest(req.url)) {
+					res.setHeader('Content-Security-Policy', WORKER_CSP);
+				}
+				next();
+			});
 		},
 		configurePreviewServer(server) {
-			server.middlewares.use(middleware);
+			server.middlewares.use((req, res, next) => {
+				const { pathname } = new URL(req.url ?? '/', 'http://localhost');
+				for (const [name, value] of headersFor(pathname)) res.setHeader(name, value);
+				next();
+			});
+		},
+		generateBundle() {
+			if (this.environment.name !== 'client') return;
+			this.emitFile({ type: 'asset', fileName: '_headers', source: headersFile() });
 		}
 	};
 }
 
 export default defineConfig({
 	plugins: [
-		workerCsp(),
+		httpHeaders(),
 		viewer(),
 		sveltekit({
 			compilerOptions: {
@@ -60,7 +50,7 @@ export default defineConfig({
 			adapter: adapter(),
 			// Data must never leave the browser (ADR-0001): only same-origin
 			// connections are allowed. Prerendered pages get this as a <meta> tag,
-			// which does not cover workers; see WORKER_CSP above.
+			// which does not cover workers; see WORKER_CSP in headers.ts.
 			csp: {
 				mode: 'hash',
 				directives: {
