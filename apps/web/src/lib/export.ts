@@ -50,9 +50,13 @@ export function sanitizeFileName(name: string, fallback = 'chart'): string {
 	return shortened || fallback;
 }
 
-/** File name for a saved chart, for example `bar_product_units.png`. */
-export function chartFileName(spec: ChartSpec, extension: string): string {
-	return `${sanitizeFileName([spec.kind, ...spec.data.fields].join('_'))}.${extension}`;
+/**
+ * File name for a saved chart: the title given to it, or the kind and the
+ * columns, for example `bar_product_units.png`.
+ */
+export function chartFileName(spec: ChartSpec, extension: string, title = ''): string {
+	const automatic = [spec.kind, ...spec.data.fields].join('_');
+	return `${sanitizeFileName(title || automatic)}.${extension}`;
 }
 
 /**

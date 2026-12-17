@@ -3,6 +3,7 @@
 	import { APP_NAME } from '#lib';
 	import FileDrop from '../lib/components/FileDrop.svelte';
 	import Gallery from '../lib/components/Gallery.svelte';
+	import type { Rebuild } from '../lib/charts/chart-state.svelte';
 	import { THEME_LABELS, THEME_NAMES, THEMES, type ThemeName } from '../lib/charts/themes';
 	import { LOAD_ERROR_MESSAGES, refuseFile, type LoadErrorKind } from '../lib/file-input';
 	import type { Analysis } from '../lib/spec';
@@ -16,7 +17,9 @@
 
 	let coreVersion = $state<string | null>(null);
 	let coreFailed = $state(false);
-	let load = $state<LoadState>({ status: 'idle' });
+	// Raw: it is only ever replaced, and proxies of the analysis could not be
+	// sent back to the worker.
+	let load = $state.raw<LoadState>({ status: 'idle' });
 
 	let theme = $state<ThemeName>('light');
 
@@ -25,6 +28,7 @@
 	});
 
 	const client = new CoreClient();
+	const rebuild: Rebuild = (kind, binding) => client.rebuild(kind, binding);
 	// Each load gets a number; results of older loads are ignored.
 	let current = 0;
 
@@ -130,7 +134,7 @@
 			{#if load.hasInvalidBytes}
 				<p>一部の文字を読み取れなかったため、「�」に置き換えました。</p>
 			{/if}
-			<Gallery analysis={load.analysis} theme={THEMES[theme]} />
+			<Gallery analysis={load.analysis} theme={THEMES[theme]} {rebuild} />
 		{/if}
 	</section>
 

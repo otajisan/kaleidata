@@ -4,19 +4,24 @@
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { describe, KIND_LABELS, toOption, type ChartOption } from '../charts/adapter';
+	import { toOption, type ChartOption } from '../charts/adapter';
+	import type { ChartState, Rebuild } from '../charts/chart-state.svelte';
+	import { applyLook, DEFAULT_LOOK, withFirstColor } from '../charts/edit';
 	import { echartsTheme, THEMES, type ChartTheme } from '../charts/themes';
 	import type { ImageFormat } from '../charts/render';
 	import { chartFileName, downloadBlob, specJson } from '../export';
-	import type { ChartSpec } from '../spec';
+	import type { ChartSpec, Schema } from '../spec';
+	import ChartEditor from './ChartEditor.svelte';
 	import TableView from './TableView.svelte';
 
 	interface Props {
-		spec: ChartSpec;
+		chart: ChartState;
+		schema: Schema;
+		rebuild: Rebuild;
 		theme?: ChartTheme;
 	}
 
-	let { spec, theme = THEMES.light }: Props = $props();
+	let { chart, schema, rebuild, theme = THEMES.light }: Props = $props();
 
 	let card: HTMLElement | undefined = $state();
 	let canvasHost: HTMLDivElement | undefined = $state();
@@ -27,19 +32,22 @@
 	let menu: HTMLDetailsElement | undefined = $state();
 	let saving = $state(false);
 	let saveFailed = $state(false);
+	let editing = $state(false);
 
-	// The spec passed isValidSpec, so these should not throw; if they do, only
-	// this card shows a failure. The title is cheap and needed at once; the
-	// option walks the chart's data, so it is built only when the card is
-	// first drawn (a wide file gives hundreds of cards, #55).
-	const titled = $derived.by((): { title: string; ok: boolean } => {
-		try {
-			return { title: describe(spec), ok: true };
-		} catch {
-			return { title: KIND_LABELS[spec.kind], ok: false };
-		}
-	});
-	const title = $derived(titled.title);
+	const spec = $derived(chart.spec);
+	const title = $derived(chart.title);
+	// Read one by one, so that typing a title, which is not drawn on the card,
+	// does not redraw the chart.
+	const xName = $derived(chart.look.xName);
+	const yName = $derived(chart.look.yName);
+	const legend = $derived(chart.look.legend);
+	const color = $derived(chart.look.color);
+	const colors = $derived(withFirstColor(theme, color));
+
+	// The spec passed isValidSpec, so building the option should not throw; if
+	// it does, only this card shows a failure. The option walks the chart's
+	// data, so it is built only when the card is first drawn (a wide file gives
+	// hundreds of cards, #55).
 	let cached: {
 		spec: ChartSpec;
 		theme: ChartTheme;
@@ -78,26 +86,27 @@
 		return () => observer.disconnect();
 	});
 
-	// Draw while visible; dispose on leaving or when the spec or theme changes. The
+	// Draw while visible; dispose on leaving or when the spec, the theme or the look changes. The
 	// effect writes `failed` but never reads it, so a failure does not re-run it.
 	$effect(() => {
 		const host = canvasHost;
-		failed = !titled.ok;
-		if (!titled.ok || !visible || !host) return;
-		const colors = theme;
+		const chartTheme = echartsTheme(colors);
+		const look = { ...DEFAULT_LOOK, xName, yName, legend };
+		failed = false;
+		if (!visible || !host) return;
 		const built = optionOf(spec, colors);
 		if (!built.ok) {
 			failed = true;
 			return;
 		}
-		const option = built.option;
-		if (!option) return;
+		if (!built.option) return;
+		const option = applyLook(built.option, look);
 		let disposed = false;
 		let dispose = () => {};
 		import('../charts/echarts')
 			.then(({ init }) => {
 				if (disposed) return;
-				const chart = init(host, echartsTheme(colors), { renderer: 'canvas' });
+				const chart = init(host, chartTheme, { renderer: 'canvas' });
 				try {
 					chart.setOption(option);
 				} catch {
@@ -133,16 +142,17 @@
 		saveFailed = false;
 		if (menu) menu.open = false;
 		const target = spec;
-		const colors = theme;
+		const { look } = chart;
+		const savedTheme = theme;
 		try {
 			let blob: Blob;
 			if (format === 'json') {
 				blob = new Blob([specJson(target)], { type: 'application/json' });
 			} else {
 				const { renderImage } = await import('../charts/render');
-				blob = await renderImage(target, format, colors);
+				blob = await renderImage(target, format, savedTheme, look);
 			}
-			downloadBlob(blob, chartFileName(target, format));
+			downloadBlob(blob, chartFileName(target, format, look.title));
 		} catch {
 			// No details: they could hold user data (ADR-0001).
 			saveFailed = true;
@@ -161,6 +171,17 @@
 >
 	<header>
 		<h3>{title}</h3>
+		{#if spec.kind !== 'table'}
+			<button
+				type="button"
+				class="edit"
+				aria-expanded={editing}
+				aria-label="{title} を編集"
+				onclick={() => (editing = !editing)}
+			>
+				編集
+			</button>
+		{/if}
 		<!-- The shared name lets only one menu in the gallery be open at a time. -->
 		<details class="save" name="save" bind:this={menu}>
 			<summary aria-label="{title} を保存">保存</summary>
@@ -200,6 +221,9 @@
 			{/if}
 		{/if}
 	</div>
+	{#if editing}
+		<ChartEditor {chart} {schema} {theme} {rebuild} />
+	{/if}
 </article>
 
 <style>
@@ -227,6 +251,11 @@
 		font-size: 0.75rem;
 	}
 
+	.edit {
+		flex: none;
+		font-size: 0.8125rem;
+	}
+
 	.save {
 		position: relative;
 		flex: none;
@@ -252,6 +281,8 @@
 	h3 {
 		margin: 0;
 		font-size: 0.9375rem;
+		flex: 1;
+		min-width: 0;
 		overflow-wrap: anywhere;
 	}
 

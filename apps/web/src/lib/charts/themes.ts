@@ -16,6 +16,8 @@ export const THEME_LABELS: Record<ThemeName, string> = {
 };
 
 export interface ChartTheme {
+	/** True if the surface is dark. */
+	dark: boolean;
 	/** Behind the chart; also the gaps between touching shapes. */
 	surface: string;
 	/** Colours of series and categories, in order. */
@@ -31,6 +33,7 @@ export interface ChartTheme {
 }
 
 const LIGHT: ChartTheme = {
+	dark: false,
 	surface: '#ffffff',
 	palette: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'],
 	ramp: ['#e9f3fe', '#b6d5f8', '#6aabf1', '#257de0', '#0e3d7e'],
@@ -41,6 +44,7 @@ const LIGHT: ChartTheme = {
 };
 
 const DARK: ChartTheme = {
+	dark: true,
 	surface: '#191919',
 	palette: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'],
 	ramp: ['#1d2a3a', '#0f4a96', '#2370cd', '#6aabf1', '#cce3fd'],
@@ -72,10 +76,11 @@ export function echartsTheme(theme: ChartTheme): object {
 		nameTextStyle: { color: theme.mutedText }
 	};
 	return {
-		darkMode: theme === DARK,
+		darkMode: theme.dark,
 		color: [...theme.palette],
 		backgroundColor: theme.surface,
 		textStyle: { color: theme.text },
+		title: { textStyle: { color: theme.text } },
 		legend: { textStyle: { color: theme.mutedText } },
 		tooltip: {
 			backgroundColor: theme.surface,

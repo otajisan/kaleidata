@@ -7,6 +7,7 @@
 import { dataUrlToBlob } from '../export';
 import type { ChartSpec } from '../spec';
 import { toOption, type ChartOption } from './adapter';
+import { applyLook, DEFAULT_LOOK, withFirstColor, type Look } from './edit';
 import { echartsTheme, THEMES, type ChartTheme } from './themes';
 
 /** Size of a saved chart in CSS pixels. */
@@ -21,10 +22,14 @@ export type ImageFormat = 'png' | 'svg';
  * The option for drawing everything at once: by default ECharts spreads many
  * points over several frames, and a file would hold only the first ones.
  */
-function still(spec: ChartSpec, theme: ChartTheme): ChartOption & { progressive: number } {
+function still(
+	spec: ChartSpec,
+	theme: ChartTheme,
+	look: Look
+): ChartOption & { progressive: number } {
 	const option = toOption(spec, theme);
 	if (!option) throw new Error('A table is not drawn as an image.');
-	return { ...option, progressive: 0 };
+	return { ...applyLook(option, look, true), progressive: 0 };
 }
 
 /**
@@ -43,29 +48,32 @@ export function cleanXml(svg: string): string {
 /** Draws `spec` as SVG text. Needs no DOM. */
 export async function renderSvg(
 	spec: ChartSpec,
-	theme: ChartTheme = THEMES.light
+	theme: ChartTheme = THEMES.light,
+	look: Look = DEFAULT_LOOK
 ): Promise<string> {
+	const colors = withFirstColor(theme, look.color);
 	const { init } = await import('./echarts');
-	const chart = init(null, echartsTheme(theme), { renderer: 'svg', ssr: true, ...IMAGE_SIZE });
+	const chart = init(null, echartsTheme(colors), { renderer: 'svg', ssr: true, ...IMAGE_SIZE });
 	try {
-		chart.setOption(still(spec, theme));
+		chart.setOption(still(spec, colors, look));
 		return cleanXml(chart.renderToSVGString());
 	} finally {
 		chart.dispose();
 	}
 }
 
-async function renderPng(spec: ChartSpec, theme: ChartTheme): Promise<Blob> {
+async function renderPng(spec: ChartSpec, theme: ChartTheme, look: Look): Promise<Blob> {
+	const colors = withFirstColor(theme, look.color);
 	const { init } = await import('./echarts');
 	// Never attached to the page.
 	const host = document.createElement('div');
-	const chart = init(host, echartsTheme(theme), {
+	const chart = init(host, echartsTheme(colors), {
 		renderer: 'canvas',
 		devicePixelRatio: PNG_PIXEL_RATIO,
 		...IMAGE_SIZE
 	});
 	try {
-		chart.setOption(still(spec, theme));
+		chart.setOption(still(spec, colors, look));
 		return dataUrlToBlob(chart.getDataURL({ type: 'png', pixelRatio: PNG_PIXEL_RATIO }));
 	} finally {
 		chart.dispose();
@@ -76,8 +84,9 @@ async function renderPng(spec: ChartSpec, theme: ChartTheme): Promise<Blob> {
 export async function renderImage(
 	spec: ChartSpec,
 	format: ImageFormat,
-	theme: ChartTheme = THEMES.light
+	theme: ChartTheme = THEMES.light,
+	look: Look = DEFAULT_LOOK
 ): Promise<Blob> {
-	if (format === 'png') return renderPng(spec, theme);
-	return new Blob([await renderSvg(spec, theme)], { type: 'image/svg+xml' });
+	if (format === 'png') return renderPng(spec, theme, look);
+	return new Blob([await renderSvg(spec, theme, look)], { type: 'image/svg+xml' });
 }
