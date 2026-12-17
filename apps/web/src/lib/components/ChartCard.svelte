@@ -177,6 +177,10 @@
 >
 	<header>
 		<h3>{title}</h3>
+		<label class="select">
+			<input type="checkbox" bind:checked={chart.selected} aria-label="{title} を選ぶ" />
+			選ぶ
+		</label>
 		{#if spec.kind !== 'table'}
 			<button
 				type="button"
@@ -257,6 +261,7 @@
 		font-size: 0.75rem;
 	}
 
+	.select,
 	.edit {
 		flex: none;
 		font-size: 0.8125rem;

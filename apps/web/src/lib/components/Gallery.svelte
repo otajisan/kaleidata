@@ -3,6 +3,7 @@
 	import { ChartState, type Rebuild } from '../charts/chart-state.svelte';
 	import type { ChartTheme } from '../charts/themes';
 	import type { Analysis } from '../spec';
+	import BulkSave from './BulkSave.svelte';
 	import ChartCard from './ChartCard.svelte';
 	import RejectedList from './RejectedList.svelte';
 
@@ -19,6 +20,9 @@
 	);
 </script>
 
+{#if charts.length > 0}
+	<BulkSave {charts} {theme} />
+{/if}
 <div class="gallery" data-testid="gallery">
 	{#each charts as chart (chart)}
 		<ChartCard {chart} schema={analysis.schema} {theme} {rebuild} />

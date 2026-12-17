@@ -42,6 +42,7 @@
 	},
 	"dependencies": {
 		"comlink": "^4.4.2",
-		"echarts": "^6.1.0"
+		"echarts": "^6.1.0",
+		"fflate": "^0.8.4"
 	}
 }

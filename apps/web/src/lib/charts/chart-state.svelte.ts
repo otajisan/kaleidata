@@ -23,6 +23,8 @@ export class ChartState {
 	/** What the form shows; differs from the chart while `problem` is set. */
 	binding: Binding = $state.raw() as Binding;
 	look: Look = $state.raw(DEFAULT_LOOK);
+	/** True if it was chosen for saving several charts at once. */
+	selected = $state(false);
 	/** True while the core works on a change. */
 	busy = $state(false);
 	problem: EditProblem | null = $state.raw(null);
