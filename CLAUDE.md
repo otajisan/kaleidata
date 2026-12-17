@@ -77,6 +77,7 @@ kaleidata/
 │     ├─ src/viewer/       # 書き出した HTML の中で動くビューアー（ADR-0022）
 │     ├─ headers.ts        # HTTP ヘッダーの定義。ビルドが _headers に出力する（ADR-0024）
 │     ├─ wrangler.jsonc    # 公式サイト（Cloudflare）の設定。公開の手順は docs/deploy.md
+│     ├─ licenses-plugin.ts # 同梱ソフトウェアのライセンスを licenses.txt に出す Vite プラグイン
 │     ├─ viewer-plugin.ts  # ビューアーを 1 つのスクリプトにして virtual:viewer で渡す Vite プラグイン
 │     └─ generated/wasm/   # pnpm build:wasm の出力（git 管理外。#wasm で import）
 ├─ scripts/                # build-wasm.sh など
@@ -212,7 +213,8 @@ git config --local --add credential.https://github.com.helper '!f() { test "$1" 
 - ブランチ名: `feat/…`、`fix/…`、`chore/…`、`docs/…`。
 - コミットメッセージは Conventional Commits（英語）。コードのコメントも英語。ADR・Issue・PR の説明は日本語でよい。
 - 設計判断（ライブラリの選定、ChartSpec の形式変更、原則に関わる変更）は `docs/adr/` に ADR を書いてから実装する。
-- 依存クレート・npm パッケージを追加するときは、WASM のサイズとライセンスへの影響を PR に書く。
+- 依存クレート・npm パッケージを追加するときは、WASM のサイズとライセンスへの影響を PR に書く。配布物に入るもののライセンスは、ビルドが集めて `licenses.txt` に出す（`apps/web/licenses.ts`）。許可していないライセンスならビルドが失敗するので、配布してよいか確かめてから `ALLOWED` に足す。
+- Rust の版を上げるときは、標準ライブラリのライセンス（`apps/web/rust-std-licenses.txt`）に変わりがないかを、ツールチェーンの `share/doc/rust/COPYRIGHT-library.html` で確かめる。
 
 ## ロードマップ（要約）
 

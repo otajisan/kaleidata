@@ -21,6 +21,15 @@ static EMBEDDED: &[File] = include!(concat!(env!("OUT_DIR"), "/files.rs"));
 /// Holds the header rules. It is not served, as on Cloudflare.
 const HEADERS_FILE: &str = "_headers";
 
+/// The licenses of everything in this binary, as the web build collected them.
+pub fn licenses() -> Result<&'static [u8], SiteError> {
+    EMBEDDED
+        .iter()
+        .find(|file| file.path == "licenses.txt")
+        .map(|file| file.body)
+        .ok_or(SiteError::NotEmbedded)
+}
+
 /// The web app and the headers it has to be served with.
 pub struct Site {
     files: &'static [File],

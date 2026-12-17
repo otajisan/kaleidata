@@ -62,6 +62,8 @@ rm -rf "$out_dir"
   --out-dir "$out_dir" \
   --out-name kaleidata_wasm \
   "$wasm"
+# Shipped with the web app; see apps/web/licenses-plugin.ts.
+node "$root/apps/web/rust-licenses.ts" >"$out_dir/licenses.txt"
 # Lets check-wasm-size.sh refuse to measure a debug build.
 echo "$profile" >"$out_dir/profile"
 

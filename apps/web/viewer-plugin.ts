@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { build, type Plugin } from 'vite';
+import { licenseSections, normalize, npmPackages, SEPARATOR } from './licenses.ts';
 
 const ID = 'virtual:viewer';
 const RESOLVED = `\0${ID}`;
@@ -13,31 +13,10 @@ const root = import.meta.dirname;
 const read = (...parts: string[]) =>
 	readFileSync(path.join(...parts), 'utf8').replace(/\r\n?/g, '\n');
 
-/** Directory of a package, as seen from `from`. */
-function packageDir(name: string, from: string): string {
-	// Not every package exports its package.json, so walk up from its entry.
-	let dir = path.dirname(createRequire(from).resolve(name));
-	while (path.basename(dir) !== name) {
-		const parent = path.dirname(dir);
-		if (parent === dir) throw new Error(`Cannot find the package ${name}.`);
-		dir = parent;
-	}
-	return dir;
-}
-
 /** Full license texts of everything bundled into the viewer. */
-function licenses(): string {
-	const echarts = packageDir('echarts', path.join(root, 'package.json'));
-	const inEcharts = path.join(echarts, 'package.json');
-	return [
-		['kaleidata (MIT OR Apache-2.0)', read(root, '../../LICENSE-MIT')],
-		['Apache ECharts', `${read(echarts, 'NOTICE')}\n\n${read(echarts, 'LICENSE')}`],
-		['Apache ECharts: d3', read(echarts, 'licenses/LICENSE-d3')],
-		['ZRender', read(packageDir('zrender', inEcharts), 'LICENSE')],
-		['tslib', read(packageDir('tslib', inEcharts), 'LICENSE.txt')]
-	]
-		.map(([name, text]) => `${name}\n\n${text?.trim()}`)
-		.join(`\n\n${'-'.repeat(72)}\n\n`);
+function licenses(files: string[]): string {
+	const own = `kaleidata (MIT OR Apache-2.0)\n\n${normalize(read(root, '../../LICENSE-MIT'))}`;
+	return `${own}${SEPARATOR}${licenseSections(npmPackages(files))}`;
 }
 
 /** CSP source that allows exactly this inline script or style. */
@@ -96,7 +75,7 @@ export function viewer(): Plugin {
 				scriptHash: cspHash(code),
 				css,
 				cssHash: cspHash(css),
-				licenses: licenses()
+				licenses: licenses(files)
 			};
 			return Object.entries(module)
 				.map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};`)

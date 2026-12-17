@@ -3,6 +3,7 @@ import { defineConfig } from 'vitest/config';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { headersFile, headersFor, WORKER_CSP } from './headers.ts';
+import { licenses } from './licenses-plugin.ts';
 import { viewer } from './viewer-plugin.ts';
 
 /** Returns true for requests that load a Web Worker script from the dev server. */
@@ -37,10 +38,13 @@ function httpHeaders(): Plugin {
 	};
 }
 
+const notices = licenses();
+
 export default defineConfig({
 	plugins: [
 		httpHeaders(),
 		viewer(),
+		notices.page,
 		sveltekit({
 			compilerOptions: {
 				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
@@ -77,7 +81,8 @@ export default defineConfig({
 		})
 	],
 	worker: {
-		format: 'es'
+		format: 'es',
+		plugins: () => [notices.worker]
 	},
 	server: {
 		fs: {
