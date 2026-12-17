@@ -28,7 +28,6 @@ function bar(names: string[]): ChartSpec {
 	};
 }
 
-
 describe('renderSvg', () => {
 	it('draws a chart of the fixed size without a DOM', async () => {
 		const svg = await renderSvg(bar(['a', 'b']));
