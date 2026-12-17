@@ -155,6 +155,8 @@
 			<!-- A new tab, so that the loaded data is not lost. SvelteKit does not
 			     preload such links on hover, which would be a request after loading. -->
 			<a href={resolve('privacy/')} target="_blank" rel="noopener">プライバシーポリシー</a>
+			<!-- Written by the build (licenses-plugin.ts), so `pnpm dev` does not have it. -->
+			<a href="{resolve('/')}licenses.txt" target="_blank" rel="external noopener">ライセンス</a>
 		</p>
 	</footer>
 </main>

@@ -71,3 +71,14 @@ test('serves the page with headers a <meta> tag cannot set', async ({ page }) =>
 	expect(headers['referrer-policy']).toBe('no-referrer');
 	expect(headers['cache-control'] ?? '').not.toContain('immutable');
 });
+
+test('links to the licenses of the bundled software', async ({ page }) => {
+	await page.goto('/');
+	const popup = page.waitForEvent('popup');
+	await page.getByRole('link', { name: 'ライセンス' }).click();
+	const body = (await popup).locator('body');
+	// From the page, the worker, the viewer, the WASM and the binary.
+	for (const name of ['svelte', 'comlink', 'echarts', 'csv', 'axum', 'Rust standard library']) {
+		await expect(body).toContainText(`${name} `);
+	}
+});

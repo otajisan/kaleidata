@@ -6,6 +6,8 @@ mod headers;
 mod serve;
 mod site;
 
+use std::error::Error;
+use std::io::{self, Write};
 use std::net::{IpAddr, Ipv4Addr};
 use std::process::ExitCode;
 
@@ -30,12 +32,15 @@ enum Command {
         #[arg(long, default_value_t = 8080)]
         port: u16,
     },
+    /// Print the licenses of the software in this binary
+    Licenses,
 }
 
 fn main() -> ExitCode {
     let Cli { command } = Cli::parse();
     let result = match command {
         Command::Serve { host, port } => serve::run((host, port).into()),
+        Command::Licenses => print_licenses(),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -43,5 +48,13 @@ fn main() -> ExitCode {
             eprintln!("error: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+fn print_licenses() -> Result<(), Box<dyn Error>> {
+    match io::stdout().write_all(site::licenses()?) {
+        // Closed early, as by `kaleidata licenses | head`.
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        result => Ok(result?),
     }
 }

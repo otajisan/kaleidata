@@ -7,6 +7,7 @@
 	"include": [
 		"src",
 		"vite.config.ts",
+		"rust-licenses.ts",
 		"prettier.config.js",
 		"eslint.config.js",
 		"playwright.config.ts"
