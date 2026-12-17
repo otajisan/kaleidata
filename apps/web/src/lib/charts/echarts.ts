@@ -15,6 +15,7 @@ import {
 import {
 	GridComponent,
 	LegendPlainComponent,
+	TitleComponent,
 	TooltipComponent,
 	VisualMapComponent
 } from 'echarts/components';
@@ -31,6 +32,7 @@ use([
 	TreemapChart,
 	GridComponent,
 	LegendPlainComponent,
+	TitleComponent,
 	TooltipComponent,
 	VisualMapComponent,
 	CanvasRenderer,

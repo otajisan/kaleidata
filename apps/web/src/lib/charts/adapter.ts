@@ -20,6 +20,7 @@ import type {
 import type {
 	GridComponentOption,
 	LegendComponentOption,
+	TitleComponentOption,
 	TooltipComponentOption,
 	VisualMapComponentOption
 } from 'echarts/components';
@@ -39,6 +40,7 @@ export type ChartOption = ComposeOption<
 	| TreemapSeriesOption
 	| GridComponentOption
 	| LegendComponentOption
+	| TitleComponentOption
 	| TooltipComponentOption
 	| VisualMapComponentOption
 >;
@@ -55,7 +57,7 @@ export const KIND_LABELS: Record<ChartKind, string> = {
 	treemap: 'ツリーマップ'
 };
 
-const AGGREGATE_LABELS: Record<Aggregate, string> = {
+export const AGGREGATE_LABELS: Record<Aggregate, string> = {
 	count: '件数',
 	sum: '合計',
 	mean: '平均',

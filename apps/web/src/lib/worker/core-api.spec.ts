@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initSync } from '#wasm';
+import { COLUMN_FIELDS } from '../charts/edit';
 import { isValidSpec } from '../spec';
 import { createCoreApi } from './core-api';
 
@@ -131,6 +132,12 @@ describe('createCoreApi', () => {
 			const binding = bindings[i] ?? { channels: {} };
 			const rebuilt = await api.rebuild({ kind: spec.kind, binding, seed: 1 });
 			expect(rebuilt).toEqual({ status: 'ok', spec });
+			// The editor offers every channel and column the core used.
+			for (const [channel, column] of Object.entries(binding.channels)) {
+				const field = COLUMN_FIELDS[spec.kind].find((f) => f.channel === channel);
+				const measure = result.analysis.schema.columns[column]?.measure;
+				expect(field?.measures).toContain(measure);
+			}
 		}
 
 		const max = { channels: { x: 0, y: 2 }, aggregate: 'max' } as const;
