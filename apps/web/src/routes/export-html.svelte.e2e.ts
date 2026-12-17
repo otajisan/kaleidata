@@ -50,10 +50,20 @@ test('a saved HTML file draws the chart offline, with tooltips', async ({
 	const canvas = saved.locator('canvas');
 	await expect(canvas).toBeVisible();
 	const pixels = () => canvas.evaluate((c: HTMLCanvasElement) => c.toDataURL());
-	const still = await pixels();
+	// Wait until drawing has settled, so that only the tooltip can change it.
+	let still = '';
+	await expect
+		.poll(async () => {
+			const before = still;
+			still = await pixels();
+			return still === before;
+		})
+		.toBe(true);
 	await canvas.hover();
 	// The tooltip is drawn on the canvas.
 	await expect.poll(pixels).not.toBe(still);
+	await saved.mouse.move(0, 0);
+	await expect.poll(pixels).toBe(still);
 
 	// Code that got into the page anyway could not send anything.
 	const blocked = await saved.evaluate(() =>
