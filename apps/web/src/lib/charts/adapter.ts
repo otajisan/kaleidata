@@ -187,8 +187,14 @@ function seriesRows(spec: ChartSpec): { name: string; rows: number[] }[] {
 	return series;
 }
 
-// Series need a legend; it sits above the plot.
-const legend: LegendComponentOption = { type: 'plain', top: 0 };
+// Series need a legend; it sits above the plot. It stays on one line, with
+// arrows for the rest, so that it never covers the plot of a narrow card.
+// Tooltips show a name that is cut here in full.
+const legend: LegendComponentOption = {
+	type: 'scroll',
+	top: 0,
+	textStyle: { width: 200, overflow: 'truncate' }
+};
 const seriesGrid: GridComponentOption = { ...grid, top: 56 };
 
 /** Stripes for shapes whose colour is already taken (ADR-0019). */

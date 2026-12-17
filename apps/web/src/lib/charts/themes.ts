@@ -79,9 +79,17 @@ export function echartsTheme(theme: ChartTheme): object {
 		darkMode: theme.dark,
 		color: [...theme.palette],
 		backgroundColor: theme.surface,
-		textStyle: { color: theme.text },
+		// Named fonts first: ECharts measures text on a canvas outside the page,
+		// where `sans-serif` alone can be another font than on the page (it
+		// depends on the language), and labels would overlap or be cut off.
+		textStyle: { color: theme.text, fontFamily: 'Arial, Helvetica, sans-serif' },
 		title: { textStyle: { color: theme.text } },
-		legend: { textStyle: { color: theme.mutedText } },
+		legend: {
+			textStyle: { color: theme.mutedText },
+			pageTextStyle: { color: theme.mutedText },
+			pageIconColor: theme.text,
+			pageIconInactiveColor: theme.gridLine
+		},
 		tooltip: {
 			backgroundColor: theme.surface,
 			borderColor: theme.axisLine,

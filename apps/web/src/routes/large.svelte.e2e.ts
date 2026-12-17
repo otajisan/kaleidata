@@ -113,6 +113,22 @@ test('a 100,000-row file loads without freezing the UI', async ({ page }) => {
 			`longest=${Math.round(longest)}ms`
 	);
 	expect(longest).toBeLessThan(MAX_LONG_TASK_MS);
+
+	// Rebuild a chart from all the rows (ADR-0020).
+	const card = page.locator('[data-testid="chart-card"][data-kind="bar"]').first();
+	await card.getByRole('button', { name: /を編集$/ }).click();
+	const start = await page.evaluate(() => performance.now());
+	await card.getByLabel('集計').selectOption({ label: '最大' });
+	await expect(card.getByRole('heading')).toHaveText(/（最大）$/);
+	await expect(card).toHaveAttribute('data-drawn', 'true');
+	const took = (await page.evaluate(() => performance.now())) - start;
+	const rebuilding = await longTasksSince(page, start);
+	const worst = Math.max(0, ...rebuilding);
+	console.log(
+		`rebuild rows=${ROWS} took=${Math.round(took)}ms longTasks=${rebuilding.length} ` +
+			`longest=${Math.round(worst)}ms`
+	);
+	expect(worst).toBeLessThan(MAX_LONG_TASK_MS);
 });
 
 /** Columns and rows of the generated wide file (#55). */

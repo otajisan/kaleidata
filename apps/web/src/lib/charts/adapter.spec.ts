@@ -349,7 +349,7 @@ group('series', () => {
 	it('maps a stacked bar spec to one stacked bar series per color, aligned by category', () => {
 		const option = toOption(seriesBar(true));
 		expect(option).toMatchObject({
-			legend: { type: 'plain' },
+			legend: { type: 'scroll' },
 			xAxis: { type: 'category', data: ['a', 'b'] },
 			series: [
 				{ type: 'bar', name: 'x', data: [1, null], stack: 'total' },
@@ -366,7 +366,7 @@ group('series', () => {
 
 	it('maps a line spec with series to one line per color', () => {
 		expect(toOption(seriesLine)).toMatchObject({
-			legend: { type: 'plain' },
+			legend: { type: 'scroll' },
 			xAxis: { type: 'time', name: 'date（月ごと）' },
 			series: [
 				{

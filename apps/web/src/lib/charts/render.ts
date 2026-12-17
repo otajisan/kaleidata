@@ -18,6 +18,44 @@ export const PNG_PIXEL_RATIO = 2;
 
 export type ImageFormat = 'png' | 'svg';
 
+/** Longest name in the legend of a picture, in pixels. */
+const LEGEND_NAME_WIDTH = 280;
+
+/**
+ * Shows the whole legend, on as many lines as it needs, and moves the plot
+ * down to make room: nobody can page through the legend of a picture.
+ */
+function wholeLegend(option: ChartOption): ChartOption {
+	const { legend, grid, series } = option;
+	if (!legend || Array.isArray(legend) || !grid || Array.isArray(grid)) return option;
+	// The width of the text is estimated on the safe side (no DOM to measure
+	// it in): 8px for a Latin letter and 13px for anything else, at 12px.
+	const textWidth = (text: string) =>
+		[...text].reduce((sum, char) => sum + (char < '\u0250' ? 8 : 13), 0);
+	let lines = 1;
+	let used = 0;
+	for (const { name } of Array.isArray(series) ? series : []) {
+		// The symbol and the gaps around it take 40px.
+		const width = Math.min(textWidth(String(name ?? '')), LEGEND_NAME_WIDTH) + 40;
+		if (used > 0 && used + width > IMAGE_SIZE.width - 20) {
+			lines++;
+			used = 0;
+		}
+		used += width;
+	}
+	const top = typeof grid.top === 'number' ? grid.top : 0;
+	return {
+		...option,
+		legend: {
+			...legend,
+			type: 'plain',
+			textStyle: { width: LEGEND_NAME_WIDTH, overflow: 'truncate' }
+		},
+		// There is room for two lines already.
+		grid: { ...grid, top: top + Math.max(0, lines - 2) * 24 }
+	};
+}
+
 /**
  * The option for drawing everything at once: by default ECharts spreads many
  * points over several frames, and a file would hold only the first ones.
@@ -29,7 +67,7 @@ function still(
 ): ChartOption & { progressive: number } {
 	const option = toOption(spec, theme);
 	if (!option) throw new Error('A table is not drawn as an image.');
-	return { ...applyLook(option, look, true), progressive: 0 };
+	return { ...wholeLegend(applyLook(option, look, true)), progressive: 0 };
 }
 
 /**

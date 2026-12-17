@@ -14,7 +14,7 @@ import {
 } from 'echarts/charts';
 import {
 	GridComponent,
-	LegendPlainComponent,
+	LegendComponent,
 	TitleComponent,
 	TooltipComponent,
 	VisualMapComponent
@@ -31,7 +31,7 @@ use([
 	BoxplotChart,
 	TreemapChart,
 	GridComponent,
-	LegendPlainComponent,
+	LegendComponent,
 	TitleComponent,
 	TooltipComponent,
 	VisualMapComponent,
