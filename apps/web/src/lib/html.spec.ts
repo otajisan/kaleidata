@@ -33,6 +33,8 @@ describe('chartsHtml', () => {
 	});
 
 	it('allows only its own script and styles, and no connections', () => {
+		// The parser would turn these into line feeds, and the hashes would not match.
+		expect(html).not.toContain('\r');
 		const script = /<script>(.*?)<\/script>/s.exec(html)?.[1];
 		const style = /<style>(.*?)<\/style>/s.exec(html)?.[1];
 		const csp = /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(html)?.[1];

@@ -53,10 +53,17 @@ function drawChart({ spec, look }: SavedChart, theme: ChartTheme, title: string,
 				chart?.dispose();
 				chart = undefined;
 			} else if (!chart) {
-				const option = toOption(spec, colors);
-				if (!option) return;
-				chart = init(host, echartsTheme(colors), { renderer: 'canvas' });
-				chart.setOption(applyLook(option, look));
+				try {
+					const option = toOption(spec, colors);
+					if (!option) return;
+					chart = init(host, echartsTheme(colors), { renderer: 'canvas' });
+					chart.setOption(applyLook(option, look));
+				} catch {
+					// Only this chart is missing; the error could hold user data.
+					chart?.dispose();
+					chart = undefined;
+					host.textContent = 'グラフを描画できませんでした。';
+				}
 			}
 		},
 		{ rootMargin: '200px 0px' }
