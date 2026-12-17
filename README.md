@@ -2,13 +2,19 @@
 
 JSON / CSV / TSV などのデータをブラウザにドラッグ&ドロップするだけで、そのデータで描けるグラフを網羅的に生成し、ギャラリーとして並べる可視化ツールです。並んだ候補から使えるものを選び、PNG / SVG / HTML / JSON で書き出せます。
 
-> 現在は開発中（M3: 書き出しと仕上げ まで）です。公開しているサイトはまだないので、試すには[手元で動かして](#開発)ください。
+**すぐに使う: https://kaleidata.morningcode.workers.dev**
+
+自分の PC やサーバーでも動かせます（[手順](docs/self-hosting.md)）。
+
+```bash
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/otajisan/kaleidata
+```
 
 ## 特徴
 
 - **データを預からない**: データはブラウザの中（Rust/WASM、Web Worker）だけで処理します。データやその一部をサーバーに送りません。
 - **表現できるものだけを見せる**: グラフの種類ごとに成立条件を判定し、描けるものだけをギャラリーに並べます。
-- **誰でも立てられる**: 静的ファイル一式、単一バイナリ、Docker のどれでもセルフホストできることを目指します。
+- **誰でも立てられる**: 静的ファイル一式、単一バイナリ、Docker のどれでも[セルフホスト](docs/self-hosting.md)できます。
 - **規模で壊れない**: 重い処理は UI スレッドの外で行い、大きなデータは集計・サンプリングしてから描画します。
 
 ## できること
@@ -19,6 +25,8 @@ JSON / CSV / TSV などのデータをブラウザにドラッグ&ドロップ�
 - **書き出し**: PNG・SVG・HTML・JSON。選んだグラフ（または全件）は、zip か 1 つの HTML にまとめて保存できます。HTML はオフラインで開けます。
 
 ## ロードマップ
+
+M4 まで終わっています。
 
 | マイルストーン | 内容 |
 |---|---|
@@ -54,7 +62,10 @@ pnpm typecheck    # svelte-check
 pnpm test         # Vitest
 pnpm test:e2e     # Playwright（初回は pnpm --filter @kaleidata/web exec playwright install chromium）
 pnpm build        # 静的ファイルを apps/web/build に出力
+cargo run --release -p kaleidata-cli -- serve   # ビルドした Web アプリを単一バイナリで配信
 ```
+
+公式サイトの公開とリリースの手順は [docs/deploy.md](docs/deploy.md) にあります。
 
 ## ライセンス
 
@@ -64,3 +75,5 @@ pnpm build        # 静的ファイルを apps/web/build に出力
 - MIT License（[LICENSE-MIT](LICENSE-MIT)）
 
 特に断りのない限り、このプロジェクトへのコントリビューションは、Apache-2.0 ライセンスの定義に従い、追加の条件なしに上記のデュアルライセンスで提供されたものとみなします。
+
+配布物に含まれるソフトウェアのライセンスは、画面の下の「ライセンス」か `kaleidata licenses` で読めます。

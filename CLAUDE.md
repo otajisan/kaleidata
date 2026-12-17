@@ -7,6 +7,7 @@
 kaleidata は、JSON / CSV / TSV などのデータをブラウザにドラッグ&ドロップするだけで、そのデータで描けるグラフを網羅的に生成し、ギャラリーとして並べる OSS の可視化ツールです。ユーザーは並んだ候補から使えるものを目で選び、PNG / SVG / HTML / JSON で書き出します。
 
 - リポジトリ: https://github.com/otajisan/kaleidata
+- 公式サイト: https://kaleidata.morningcode.workers.dev
 - ロードマップ: GitHub のマイルストーン M0〜M5（下の「ロードマップ」に要約）
 
 ## 設計原則（必ず守る）
@@ -212,6 +213,7 @@ git config --local --add credential.https://github.com.helper '!f() { test "$1" 
 
 ## 作業の進め方
 
+- セルフホストの手順は `docs/self-hosting.md`、公式サイトの公開とリリースの手順は `docs/deploy.md`。`docs/self-hosting.md` の nginx / Caddy の例は、ヘッダーの定義と合っているかを単体テストで確かめる。
 - 作業は GitHub のマイルストーンと Issue に沿って進める。1 つの PR は 1 つの Issue を目安に小さくする。
 - ブランチ名: `feat/…`、`fix/…`、`chore/…`、`docs/…`。
 - コミットメッセージは Conventional Commits（英語）。コードのコメントも英語。ADR・Issue・PR の説明は日本語でよい。
