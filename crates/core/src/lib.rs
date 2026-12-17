@@ -32,7 +32,7 @@ pub use aggregate::{
     group_by2_time, group_over_time, group_values, is_additive, line_time_unit, sample_rows,
     time_steps,
 };
-pub use analyze::{Analysis, InputFormat, analyze};
+pub use analyze::{Analysis, InputFormat, analyze, analyze_table, read_table};
 pub use boxplot::{BoxStats, box_stats, quantile};
 pub use encoding::{DetectedEncoding, TextEncoding, detect_encoding};
 pub use error::{Error, Result};
@@ -43,7 +43,7 @@ pub use read::{
     Delimited, DelimitedOptions, Delimiter, RawTable, read_delimited, read_json, read_ndjson,
 };
 pub use rule::{Binding, Candidates, ChartRule, Unrepresentable};
-pub use rules::{Evaluation, Omitted, Rejected, basic_rules, evaluate};
+pub use rules::{Evaluation, Omitted, Rejected, basic_rules, evaluate, rebuild};
 pub use schema::{ColumnProfile, DataType, MeasureType, Schema};
 pub use spec::{
     Aggregate, Channel, ChartData, ChartKind, ChartSpec, Encoding, SPEC_VERSION, TimeUnit,

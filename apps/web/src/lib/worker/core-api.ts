@@ -1,5 +1,5 @@
-import { analyze, detect_encoding, version } from '#wasm';
-import type { Analysis } from '../spec';
+import { analyze, detect_encoding, rebuild, version } from '#wasm';
+import type { Analysis, Binding, ChartKind, ChartSpec, Reason } from '../spec';
 import { decodeText, type TextEncodingLabel } from './decode';
 
 /** Error kinds the core reports while reading (`kaleidata_core::Error::kind`). */
@@ -33,6 +33,24 @@ export type AnalyzeResult =
 	  }
 	| { status: 'error'; kind: AnalyzeErrorKind };
 
+/** A chart to build from the last file analyzed (ADR-0020). */
+export interface RebuildRequest {
+	kind: ChartKind;
+	binding: Binding;
+	/** Seed for sampling; pass the one given to `analyze`. */
+	seed: number;
+}
+
+/**
+ * Result of `CoreApi.rebuild`. `rejected` is a normal answer: the chart cannot
+ * be drawn from these columns. `no_table` means that the worker holds no file,
+ * because it was restarted or the last file could not be read.
+ */
+export type RebuildResult =
+	| { status: 'ok'; spec: ChartSpec }
+	| { status: 'rejected'; reason: Reason }
+	| { status: 'error'; kind: 'no_table' | 'internal' };
+
 /**
  * API that the core worker exposes to the UI thread through Comlink.
  *
@@ -48,6 +66,11 @@ export interface CoreApi {
 	 * after the call. Never rejects: failures become `{ status: 'error' }`.
 	 */
 	analyze(buffer: ArrayBuffer, seed: number): Promise<AnalyzeResult>;
+	/**
+	 * Builds one chart of the last file analyzed, whose table stays in the
+	 * memory of the worker. Never rejects.
+	 */
+	rebuild(request: RebuildRequest): Promise<RebuildResult>;
 }
 
 interface DetectedEncoding {
@@ -98,6 +121,24 @@ export function createCoreApi(ready: Promise<unknown>): CoreApi {
 				};
 			} catch {
 				// Do not pass the error on: its message may contain user data.
+				broken = true;
+				return INTERNAL;
+			}
+		},
+		async rebuild({ kind, binding, seed }) {
+			if (broken) return INTERNAL;
+			try {
+				await ready;
+				// An `undefined` column means an unbound channel; in the typed array it
+				// would become column 0.
+				const bound = Object.entries(binding.channels).filter(([, column]) => column !== undefined);
+				const channels = bound.map(([channel]) => channel);
+				const columns = Uint32Array.from(bound.map(([, column]) => column));
+				const json = rebuild(kind, channels.join(), columns, binding.aggregate ?? '', seed >>> 0);
+				const outcome = JSON.parse(json) as RebuildResult;
+				if (outcome.status === 'error' && outcome.kind !== 'no_table') return INTERNAL;
+				return outcome;
+			} catch {
 				broken = true;
 				return INTERNAL;
 			}

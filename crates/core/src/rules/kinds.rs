@@ -25,6 +25,17 @@ use crate::schema::{MeasureType, Schema};
 use crate::spec::{Aggregate, Channel, ChartData, ChartKind, ChartSpec, Encoding, SPEC_VERSION};
 use crate::table::{Column, Table, Value};
 
+/// Aggregates of charts that show one value per group.
+const ANY_AGGREGATE: &[Aggregate] = &[
+    Aggregate::Count,
+    Aggregate::Sum,
+    Aggregate::Mean,
+    Aggregate::Min,
+    Aggregate::Max,
+];
+/// Aggregates of charts that show parts of a whole: they must add up.
+const PARTS: &[Aggregate] = &[Aggregate::Count, Aggregate::Sum];
+
 /// Field name used for row counts. A label only; it may equal a column name.
 const COUNT_FIELD: &str = "count";
 
@@ -86,29 +97,49 @@ fn spec(
     }
 }
 
-/// How a value column is aggregated (ADR-0009): the sum if summing it means
-/// something, otherwise the mean; the row count without a value column.
-fn value_aggregate(table: &Table, value: Option<usize>) -> Aggregate {
-    match value {
-        None => Aggregate::Count,
-        Some(column) if is_additive(table, column) => Aggregate::Sum,
-        Some(_) => Aggregate::Mean,
+/// The value column on `channel` and how it is aggregated. Without a choice
+/// in the binding (ADR-0020): the sum if summing the column means something,
+/// otherwise the mean; the row count without a value column (ADR-0009).
+/// Counting rows needs no value column, so a count never returns one.
+fn measured(
+    table: &Table,
+    binding: &Binding,
+    channel: Channel,
+) -> Result<(Option<usize>, Aggregate), Unrepresentable> {
+    let value = binding.channels.get(&channel).copied();
+    match (value, binding.aggregate) {
+        (_, Some(Aggregate::Count)) | (None, None) => Ok((None, Aggregate::Count)),
+        (None, Some(_)) => Err(Unrepresentable::NoValueColumn),
+        (Some(_), Some(aggregate)) => Ok((value, aggregate)),
+        (Some(column), None) if is_additive(table, column) => Ok((value, Aggregate::Sum)),
+        (Some(_), None) => Ok((value, Aggregate::Mean)),
     }
 }
 
-/// Grouped values per category, aggregated by `value_aggregate`.
+/// As `measured`, for parts of a whole: a mean is not a part of anything.
+fn measured_parts(
+    table: &Table,
+    binding: &Binding,
+    channel: Channel,
+) -> Result<(Option<usize>, Aggregate), Unrepresentable> {
+    match measured(table, binding, channel)? {
+        (Some(column), Aggregate::Mean) => Err(Unrepresentable::NotAdditive { column }),
+        measured => Ok(measured),
+    }
+}
+
+/// Grouped values per category, aggregated as `measured` says.
 fn category_totals(
     table: &Table,
     category: usize,
-    value: Option<usize>,
-) -> Result<(String, Aggregate, Vec<Value>, Vec<Value>), Unrepresentable> {
-    let aggregate = value_aggregate(table, value);
+    (value, aggregate): (Option<usize>, Aggregate),
+) -> Result<(String, Vec<Value>, Vec<Value>), Unrepresentable> {
     let grouped = group_by(table, category, value, aggregate)?;
     let value_name = match value {
         Some(column) => name(table, column)?,
         None => COUNT_FIELD.to_owned(),
     };
-    Ok((value_name, aggregate, grouped.keys, grouped.values))
+    Ok((value_name, grouped.keys, grouped.values))
 }
 
 /// A table of the first rows and columns.
@@ -117,6 +148,7 @@ pub struct TableRule;
 impl TableRule {
     const CONDITIONS: Conditions = Conditions {
         channels: &[],
+        aggregates: &[],
         min_rows: 1,
         symmetric: false,
     };
@@ -125,6 +157,10 @@ impl TableRule {
 impl ChartRule for TableRule {
     fn kind(&self) -> ChartKind {
         ChartKind::Table
+    }
+
+    fn conditions(&self) -> &'static Conditions {
+        &Self::CONDITIONS
     }
 
     fn candidates(&self, schema: &Schema) -> Candidates {
@@ -168,6 +204,7 @@ impl BarRule {
             channel(Channel::X, CATEGORICAL, 2, MAX_BAR_CATEGORIES, false),
             channel(Channel::Y, QUANTITATIVE, 1, u64::MAX, true),
         ],
+        aggregates: ANY_AGGREGATE,
         min_rows: 2,
         symmetric: false,
     };
@@ -178,15 +215,15 @@ impl ChartRule for BarRule {
         ChartKind::Bar
     }
 
-    fn candidates(&self, schema: &Schema) -> Candidates {
-        Self::CONDITIONS.candidates(schema)
+    fn conditions(&self) -> &'static Conditions {
+        &Self::CONDITIONS
     }
 
     fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
         Self::CONDITIONS.check(&table.schema, binding)?;
         let x = bound(binding, Channel::X)?;
-        let y = binding.channels.get(&Channel::Y).copied();
-        let (value_name, aggregate, keys, values) = category_totals(table, x, y)?;
+        let (y, aggregate) = measured(table, binding, Channel::Y)?;
+        let (value_name, keys, values) = category_totals(table, x, (y, aggregate))?;
         let x_measure = table
             .schema
             .column(x)
@@ -217,6 +254,7 @@ impl LineRule {
             channel(Channel::X, TEMPORAL, 2, u64::MAX, false),
             channel(Channel::Y, QUANTITATIVE, 1, u64::MAX, true),
         ],
+        aggregates: ANY_AGGREGATE,
         min_rows: 2,
         symmetric: false,
     };
@@ -227,15 +265,14 @@ impl ChartRule for LineRule {
         ChartKind::Line
     }
 
-    fn candidates(&self, schema: &Schema) -> Candidates {
-        Self::CONDITIONS.candidates(schema)
+    fn conditions(&self) -> &'static Conditions {
+        &Self::CONDITIONS
     }
 
     fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
         Self::CONDITIONS.check(&table.schema, binding)?;
         let x = bound(binding, Channel::X)?;
-        let y = binding.channels.get(&Channel::Y).copied();
-        let aggregate = value_aggregate(table, y);
+        let (y, aggregate) = measured(table, binding, Channel::Y)?;
         let (grouped, time_unit) = group_over_time(table, x, y, aggregate, MAX_LINE_POINTS)?;
         let value_name = match y {
             Some(column) => name(table, column)?,
@@ -271,6 +308,7 @@ impl ScatterRule {
             channel(Channel::X, QUANTITATIVE, 2, u64::MAX, false),
             channel(Channel::Y, QUANTITATIVE, 2, u64::MAX, false),
         ],
+        aggregates: &[],
         min_rows: 3,
         symmetric: true,
     };
@@ -281,8 +319,8 @@ impl ChartRule for ScatterRule {
         ChartKind::Scatter
     }
 
-    fn candidates(&self, schema: &Schema) -> Candidates {
-        Self::CONDITIONS.candidates(schema)
+    fn conditions(&self) -> &'static Conditions {
+        &Self::CONDITIONS
     }
 
     fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
@@ -348,6 +386,7 @@ impl PieRule {
             channel(Channel::Color, CATEGORICAL, 2, MAX_PIE_SLICES, false),
             channel(Channel::Theta, QUANTITATIVE, 1, u64::MAX, true),
         ],
+        aggregates: PARTS,
         min_rows: 2,
         symmetric: false,
     };
@@ -358,21 +397,15 @@ impl ChartRule for PieRule {
         ChartKind::Pie
     }
 
-    fn candidates(&self, schema: &Schema) -> Candidates {
-        Self::CONDITIONS.candidates(schema)
+    fn conditions(&self) -> &'static Conditions {
+        &Self::CONDITIONS
     }
 
     fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
         Self::CONDITIONS.check(&table.schema, binding)?;
         let category = bound(binding, Channel::Color)?;
-        let value = binding.channels.get(&Channel::Theta).copied();
-        // Slices are parts of a whole; a mean is not a part of anything.
-        if let Some(column) = value
-            && !is_additive(table, column)
-        {
-            return Err(Unrepresentable::NotAdditive { column });
-        }
-        let (value_name, aggregate, keys, values) = category_totals(table, category, value)?;
+        let (value, aggregate) = measured_parts(table, binding, Channel::Theta)?;
+        let (value_name, keys, values) = category_totals(table, category, (value, aggregate))?;
         // A slice cannot be negative, and an all-zero pie shows nothing.
         parts_of_a_whole(&values, value.unwrap_or(category))?;
         let measure = table
@@ -403,6 +436,7 @@ impl HeatmapRule {
             channel(Channel::X, CATEGORICAL, 2, MAX_HEATMAP_CATEGORIES, false),
             channel(Channel::Y, CATEGORICAL, 2, MAX_HEATMAP_CATEGORIES, false),
         ],
+        aggregates: &[],
         min_rows: 2,
         symmetric: true,
     };
@@ -413,8 +447,8 @@ impl ChartRule for HeatmapRule {
         ChartKind::Heatmap
     }
 
-    fn candidates(&self, schema: &Schema) -> Candidates {
-        Self::CONDITIONS.candidates(schema)
+    fn conditions(&self) -> &'static Conditions {
+        &Self::CONDITIONS
     }
 
     fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
@@ -450,6 +484,7 @@ pub struct HistogramRule;
 impl HistogramRule {
     const CONDITIONS: Conditions = Conditions {
         channels: &[channel(Channel::X, QUANTITATIVE, 2, u64::MAX, false)],
+        aggregates: &[],
         min_rows: MIN_HISTOGRAM_VALUES,
         symmetric: false,
     };
@@ -460,8 +495,8 @@ impl ChartRule for HistogramRule {
         ChartKind::Histogram
     }
 
-    fn candidates(&self, schema: &Schema) -> Candidates {
-        Self::CONDITIONS.candidates(schema)
+    fn conditions(&self) -> &'static Conditions {
+        &Self::CONDITIONS
     }
 
     fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
@@ -510,6 +545,7 @@ impl BoxplotRule {
             channel(Channel::X, CATEGORICAL, 2, MAX_BOXPLOT_CATEGORIES, false),
             channel(Channel::Y, QUANTITATIVE, 2, u64::MAX, false),
         ],
+        aggregates: &[],
         min_rows: MIN_BOXPLOT_ROWS,
         symmetric: false,
     };
@@ -530,8 +566,8 @@ impl ChartRule for BoxplotRule {
         ChartKind::Boxplot
     }
 
-    fn candidates(&self, schema: &Schema) -> Candidates {
-        Self::CONDITIONS.candidates(schema)
+    fn conditions(&self) -> &'static Conditions {
+        &Self::CONDITIONS
     }
 
     /// One row per box (the five statistics, no outlier) followed by one row
@@ -612,11 +648,10 @@ fn series_spec(
     kind: ChartKind,
     x: (usize, Encoding),
     color: usize,
-    y: Option<usize>,
+    (y, aggregate): (Option<usize>, Aggregate),
     unit: Option<crate::spec::TimeUnit>,
 ) -> Result<ChartSpec, Unrepresentable> {
     let (x, x_encoding) = x;
-    let aggregate = value_aggregate(table, y);
     let grouped = group_by2_time(table, x, unit, color, y, aggregate)?;
     // The schema counts values on rows that grouping may skip (a missing x
     // or color), so count what is left: one series or one category is not
@@ -625,7 +660,7 @@ fn series_spec(
     two_distinct(color, &grouped.y)?;
     // Stacked bars add up to a whole: sums or counts with no negative part.
     let stack = kind == ChartKind::Bar
-        && aggregate != Aggregate::Mean
+        && PARTS.contains(&aggregate)
         && !grouped
             .values
             .iter()
@@ -665,6 +700,7 @@ impl SeriesBarRule {
             channel(Channel::Color, CATEGORICAL, 2, MAX_SERIES, false),
             channel(Channel::Y, QUANTITATIVE, 1, u64::MAX, true),
         ],
+        aggregates: ANY_AGGREGATE,
         min_rows: 2,
         symmetric: false,
     };
@@ -675,15 +711,15 @@ impl ChartRule for SeriesBarRule {
         ChartKind::Bar
     }
 
-    fn candidates(&self, schema: &Schema) -> Candidates {
-        Self::CONDITIONS.candidates(schema)
+    fn conditions(&self) -> &'static Conditions {
+        &Self::CONDITIONS
     }
 
     fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
         Self::CONDITIONS.check(&table.schema, binding)?;
         let x = bound(binding, Channel::X)?;
         let color = bound(binding, Channel::Color)?;
-        let y = binding.channels.get(&Channel::Y).copied();
+        let y = measured(table, binding, Channel::Y)?;
         let x_measure = table
             .schema
             .column(x)
@@ -710,6 +746,7 @@ impl SeriesLineRule {
             channel(Channel::Color, CATEGORICAL, 2, MAX_SERIES, false),
             channel(Channel::Y, QUANTITATIVE, 1, u64::MAX, true),
         ],
+        aggregates: ANY_AGGREGATE,
         min_rows: 2,
         symmetric: false,
     };
@@ -720,15 +757,15 @@ impl ChartRule for SeriesLineRule {
         ChartKind::Line
     }
 
-    fn candidates(&self, schema: &Schema) -> Candidates {
-        Self::CONDITIONS.candidates(schema)
+    fn conditions(&self) -> &'static Conditions {
+        &Self::CONDITIONS
     }
 
     fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
         Self::CONDITIONS.check(&table.schema, binding)?;
         let x = bound(binding, Channel::X)?;
         let color = bound(binding, Channel::Color)?;
-        let y = binding.channels.get(&Channel::Y).copied();
+        let y = measured(table, binding, Channel::Y)?;
         let time_unit = line_time_unit(table, x, MAX_LINE_POINTS)?;
         series_spec(
             table,
@@ -761,6 +798,7 @@ impl BubbleRule {
             channel(Channel::Y, QUANTITATIVE, 2, u64::MAX, false),
             channel(Channel::Size, QUANTITATIVE, 2, u64::MAX, false),
         ],
+        aggregates: &[],
         min_rows: 3,
         symmetric: true,
     };
@@ -771,8 +809,8 @@ impl ChartRule for BubbleRule {
         ChartKind::Scatter
     }
 
-    fn candidates(&self, schema: &Schema) -> Candidates {
-        Self::CONDITIONS.candidates(schema)
+    fn conditions(&self) -> &'static Conditions {
+        &Self::CONDITIONS
     }
 
     fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
@@ -837,6 +875,7 @@ impl TreemapRule {
             ),
             channel(Channel::Size, QUANTITATIVE, 1, u64::MAX, true),
         ],
+        aggregates: PARTS,
         min_rows: 2,
         symmetric: false,
     };
@@ -847,8 +886,8 @@ impl ChartRule for TreemapRule {
         ChartKind::Treemap
     }
 
-    fn candidates(&self, schema: &Schema) -> Candidates {
-        Self::CONDITIONS.candidates(schema)
+    fn conditions(&self) -> &'static Conditions {
+        &Self::CONDITIONS
     }
 
     fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
@@ -875,6 +914,7 @@ impl NestedTreemapRule {
             channel(Channel::Detail, CATEGORICAL, 2, MAX_TREEMAP_DETAILS, false),
             channel(Channel::Size, QUANTITATIVE, 1, u64::MAX, true),
         ],
+        aggregates: PARTS,
         min_rows: 2,
         symmetric: false,
     };
@@ -885,8 +925,8 @@ impl ChartRule for NestedTreemapRule {
         ChartKind::Treemap
     }
 
-    fn candidates(&self, schema: &Schema) -> Candidates {
-        Self::CONDITIONS.candidates(schema)
+    fn conditions(&self) -> &'static Conditions {
+        &Self::CONDITIONS
     }
 
     fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
@@ -901,14 +941,7 @@ impl ChartRule for NestedTreemapRule {
 fn treemap_spec(table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable> {
     let category = bound(binding, Channel::Color)?;
     let detail = binding.channels.get(&Channel::Detail).copied();
-    let value = binding.channels.get(&Channel::Size).copied();
-    // Areas are parts of a whole, as pie slices (ADR-0009).
-    if let Some(column) = value
-        && !is_additive(table, column)
-    {
-        return Err(Unrepresentable::NotAdditive { column });
-    }
-    let aggregate = value_aggregate(table, value);
+    let (value, aggregate) = measured_parts(table, binding, Channel::Size)?;
     let measure = |column: usize| {
         table
             .schema

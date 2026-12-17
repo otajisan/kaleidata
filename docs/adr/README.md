@@ -42,3 +42,4 @@ kaleidata の設計判断を記録する場所です。ライブラリの選定�
 | [0017](0017-nested-json.md) | ネストした JSON はパスの列に展開し、行の中の配列は文字列のまま残す | Accepted |
 | [0018](0018-export.md) | 書き出しは画面のグラフを写さず、固定の大きさで描き直す | Accepted |
 | [0019](0019-themes.md) | テーマは 3 つの決まったものから選び、ChartSpec には色を入れない | Accepted |
+| [0020](0020-rebuild.md) | 列と集計方法を指定してグラフを作り直し、表は Worker のメモリに残す | Accepted |

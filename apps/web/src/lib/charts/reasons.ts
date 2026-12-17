@@ -5,7 +5,7 @@
  */
 
 import { CHART_KINDS } from '../spec';
-import type { Channel, ChartKind, Omitted, Rejected, Schema } from '../spec';
+import type { Channel, ChartKind, Omitted, Reason, Rejected, Schema } from '../spec';
 
 function columnName(schema: Schema, index: unknown): string {
 	if (typeof index !== 'number') return '?';
@@ -20,9 +20,8 @@ function percent(value: unknown): string {
 	return typeof value === 'number' ? `${Math.round(value * 100)}%` : '?';
 }
 
-/** Explains why a candidate was not drawn, for the debug list. */
-export function reasonText(rejected: Rejected, schema: Schema): string {
-	const r = rejected.reason;
+/** Explains why a chart cannot be drawn. */
+export function reasonText(r: Reason, schema: Schema): string {
 	const col = () => `「${columnName(schema, r.column)}」`;
 	switch (r.reason) {
 		case 'missing_column':
@@ -46,6 +45,12 @@ export function reasonText(rejected: Rejected, schema: Schema): string {
 		case 'unbound_channel':
 		case 'no_value_column':
 			return '必要な列が割り当てられていません';
+		case 'same_column':
+			return `${col()}が 2 か所に使われています`;
+		case 'unsupported_aggregate':
+			return 'このグラフでは使えない集計方法です';
+		case 'unsupported_channel':
+			return 'このグラフでは使えない列の割り当てです';
 		case 'invalid_spec':
 			return 'グラフのデータを作れませんでした';
 		default:

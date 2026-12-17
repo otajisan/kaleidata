@@ -8,8 +8,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::rules::Conditions;
 use crate::schema::Schema;
-use crate::spec::{Channel, ChartKind, ChartSpec};
+use crate::spec::{Aggregate, Channel, ChartKind, ChartSpec};
 use crate::table::Table;
 
 /// Assignment of columns (by index) to channels for one candidate chart.
@@ -17,6 +18,10 @@ use crate::table::Table;
 pub struct Binding {
     /// Column index for each channel.
     pub channels: BTreeMap<Channel, usize>,
+    /// How to aggregate the values. `None` lets the rule decide (ADR-0009);
+    /// candidates never set it, only a person editing a chart (ADR-0020).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aggregate: Option<Aggregate>,
 }
 
 /// The candidate bindings of a rule (ADR-0016).
@@ -114,6 +119,25 @@ pub enum Unrepresentable {
         /// Column index.
         column: usize,
     },
+    /// Two channels use the same column (ADR-0020).
+    #[error("column {column} is used twice")]
+    SameColumn {
+        /// Column index.
+        column: usize,
+    },
+    /// The kind of chart has no such channel, at least not together with the
+    /// other bound ones (ADR-0020).
+    #[error("the chart has no {channel:?} channel")]
+    UnsupportedChannel {
+        /// The channel.
+        channel: Channel,
+    },
+    /// The kind of chart cannot aggregate its values this way (ADR-0020).
+    #[error("the chart cannot use the {aggregate:?} aggregate")]
+    UnsupportedAggregate {
+        /// The aggregate.
+        aggregate: Aggregate,
+    },
     /// The built chart broke a `ChartSpec` invariant (for example, a sum
     /// overflowed to infinity).
     #[error("the chart data is invalid")]
@@ -133,10 +157,15 @@ pub trait ChartRule {
     /// Kind of chart this rule produces.
     fn kind(&self) -> ChartKind;
 
+    /// What the rule needs from the schema, and what a binding may hold.
+    fn conditions(&self) -> &'static Conditions;
+
     /// Lists every column assignment that could be representable, judging from
     /// the schema only (types, cardinality, missing ratio), and counts the ones
     /// left out by the cap (ADR-0016).
-    fn candidates(&self, schema: &Schema) -> Candidates;
+    fn candidates(&self, schema: &Schema) -> Candidates {
+        self.conditions().candidates(schema)
+    }
 
     /// Builds the chart from the actual data, or explains why it cannot.
     fn build(&self, table: &Table, binding: &Binding) -> Result<ChartSpec, Unrepresentable>;

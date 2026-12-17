@@ -227,7 +227,7 @@ pub fn score(spec: &ChartSpec, binding: &Binding, schema: &Schema) -> Option<f64
 /// one at a time: the next is the one with the highest
 /// `score * KIND_DECAY^n`, where `n` is how many charts of its kind are
 /// already placed.
-pub fn rank(candidates: Vec<(ChartSpec, Binding)>, schema: &Schema) -> Vec<ChartSpec> {
+pub fn rank(candidates: Vec<(ChartSpec, Binding)>, schema: &Schema) -> Vec<(ChartSpec, Binding)> {
     // Scores first, so that the specs can be moved out afterwards. Candidates
     // are few (at most MAX_CANDIDATES_PER_KIND per kind), so picking by a
     // linear scan is cheap, and it avoids a sort of large elements (WASM size).
@@ -235,8 +235,7 @@ pub fn rank(candidates: Vec<(ChartSpec, Binding)>, schema: &Schema) -> Vec<Chart
         .iter()
         .map(|(spec, binding)| score(spec, binding, schema))
         .collect();
-    let mut slots: Vec<Option<ChartSpec>> =
-        candidates.into_iter().map(|(spec, _)| Some(spec)).collect();
+    let mut slots: Vec<Option<(ChartSpec, Binding)>> = candidates.into_iter().map(Some).collect();
     let mut ordered = Vec::with_capacity(slots.len());
     for (slot, score) in slots.iter_mut().zip(&scores) {
         if score.is_none() {
@@ -255,7 +254,7 @@ pub fn rank(candidates: Vec<(ChartSpec, Binding)>, schema: &Schema) -> Vec<Chart
         // Strictly greater wins, so the earliest candidate wins a tie.
         let mut best: Option<(usize, f64)> = None;
         for (index, (slot, score)) in slots.iter().zip(&scores).enumerate() {
-            let (Some(spec), Some(score)) = (slot, score) else {
+            let (Some((spec, _)), Some(score)) = (slot, score) else {
                 continue;
             };
             let effective = score * KIND_DECAY.powi(placed_of(&placed, spec.kind));
@@ -263,7 +262,7 @@ pub fn rank(candidates: Vec<(ChartSpec, Binding)>, schema: &Schema) -> Vec<Chart
                 best = Some((index, effective));
             }
         }
-        let Some(spec) = best
+        let Some((spec, binding)) = best
             .and_then(|(index, _)| slots.get_mut(index))
             .and_then(Option::take)
         else {
@@ -273,7 +272,7 @@ pub fn rank(candidates: Vec<(ChartSpec, Binding)>, schema: &Schema) -> Vec<Chart
             Some((_, n)) => *n = n.saturating_add(1),
             None => placed.push((spec.kind, 1)),
         }
-        ordered.push(spec);
+        ordered.push((spec, binding));
     }
     ordered
 }
@@ -347,6 +346,7 @@ mod tests {
         };
         let binding = Binding {
             channels: [(first, 0), (second, 1)].into_iter().collect(),
+            aggregate: None,
         };
         (spec, binding)
     }
@@ -485,7 +485,7 @@ mod tests {
         candidates.push((table, Binding::default()));
         let kinds: Vec<ChartKind> = rank(candidates, &schema)
             .iter()
-            .map(|spec| spec.kind)
+            .map(|(spec, _)| spec.kind)
             .collect();
         // Bars score 1.0, 0.8, 0.64 after decay; the pie scores 0.7.
         assert_eq!(
@@ -509,7 +509,7 @@ mod tests {
         let first = bar(&[1.0, 2.0]);
         let second = bar(&[3.0, 4.0]);
         let ranked = rank(vec![first.clone(), second.clone()], &schema);
-        assert_eq!(ranked, [first.0, second.0]);
+        assert_eq!(ranked, [first, second]);
     }
 
     #[test]

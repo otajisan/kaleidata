@@ -14,7 +14,7 @@ use kaleidata_core::rules::{
 };
 use kaleidata_core::{
     Aggregate, Binding, Channel, ChartKind, ChartRule, ChartSpec, Column, DelimitedOptions,
-    Evaluation, Table, TimeUnit, Unrepresentable, Value, evaluate, infer, read_delimited,
+    Evaluation, Table, TimeUnit, Unrepresentable, Value, evaluate, infer, read_delimited, rebuild,
 };
 use proptest::prelude::*;
 
@@ -37,6 +37,7 @@ fn sales() -> Table {
 fn binding(pairs: &[(Channel, usize)]) -> Binding {
     Binding {
         channels: pairs.iter().copied().collect(),
+        aggregate: None,
     }
 }
 
@@ -1398,4 +1399,159 @@ fn nested_treemaps_count_categories_after_skipping_missing_keys() {
             actual: 1,
         })
     );
+}
+
+/// `binding` with a chosen aggregate (ADR-0020).
+fn chosen(pairs: &[(Channel, usize)], aggregate: Aggregate) -> Binding {
+    Binding {
+        aggregate: Some(aggregate),
+        ..binding(pairs)
+    }
+}
+
+/// `region`, `kind`, `n` (a sum makes sense) and `unit_price` (it does not).
+fn small() -> Table {
+    table("region,kind,n,unit_price\na,x,1,10\na,y,2,20\nb,x,3,60\nb,y,5,30\na,x,4,30\nb,x,,40\n")
+}
+
+fn column_of(spec: &ChartSpec, channel: Channel) -> Vec<Value> {
+    let encoding = spec
+        .encodings
+        .iter()
+        .find(|e| e.channel == channel)
+        .expect("channel");
+    spec.data.columns[encoding.field].clone()
+}
+
+fn number_cells(values: &[f64]) -> Vec<Value> {
+    values.iter().map(|&n| Value::Number(n)).collect()
+}
+
+#[test]
+fn rebuilding_an_unedited_binding_gives_the_same_chart() {
+    for table in [sales(), small()] {
+        let evaluation = evaluate(&table, 7);
+        assert_eq!(evaluation.specs.len(), evaluation.bindings.len());
+        for (spec, binding) in evaluation.specs.iter().zip(&evaluation.bindings) {
+            assert_eq!(rebuild(&table, spec.kind, binding, 7).as_ref(), Ok(spec));
+        }
+        for rejected in &evaluation.rejected {
+            assert_eq!(
+                rebuild(&table, rejected.kind, &rejected.binding, 7),
+                Err(rejected.reason.clone())
+            );
+        }
+    }
+}
+
+#[test]
+fn a_chosen_aggregate_replaces_the_automatic_one() {
+    let table = small();
+    let pairs = [(Channel::X, 0), (Channel::Y, 2)];
+    for (aggregate, expected) in [
+        (Aggregate::Sum, [7.0, 8.0]),
+        (Aggregate::Mean, [7.0 / 3.0, 4.0]),
+        (Aggregate::Min, [1.0, 3.0]),
+        (Aggregate::Max, [4.0, 5.0]),
+        // Rows, also the one without a value.
+        (Aggregate::Count, [3.0, 3.0]),
+    ] {
+        let spec = rebuild(&table, ChartKind::Bar, &chosen(&pairs, aggregate), 0).expect("bar");
+        assert_eq!(column_of(&spec, Channel::Y), number_cells(&expected));
+        assert_eq!(spec.encodings[1].aggregate, Some(aggregate));
+    }
+}
+
+#[test]
+fn a_chosen_sum_overrides_the_guess_that_a_column_cannot_be_summed() {
+    let table = small();
+    let pairs = [(Channel::Color, 0), (Channel::Theta, 3)];
+    assert_eq!(
+        rebuild(&table, ChartKind::Pie, &binding(&pairs), 0),
+        Err(Unrepresentable::NotAdditive { column: 3 })
+    );
+    let spec = rebuild(&table, ChartKind::Pie, &chosen(&pairs, Aggregate::Sum), 0).expect("pie");
+    assert_eq!(
+        column_of(&spec, Channel::Theta),
+        number_cells(&[60.0, 130.0])
+    );
+}
+
+#[test]
+fn only_sums_and_counts_are_stacked() {
+    let table = small();
+    let pairs = [(Channel::X, 0), (Channel::Color, 1), (Channel::Y, 2)];
+    for (aggregate, stacked) in [
+        (Aggregate::Sum, true),
+        (Aggregate::Count, true),
+        (Aggregate::Mean, false),
+        (Aggregate::Min, false),
+        (Aggregate::Max, false),
+    ] {
+        let spec = rebuild(&table, ChartKind::Bar, &chosen(&pairs, aggregate), 0).expect("bar");
+        assert!(
+            spec.encodings.iter().any(|e| e.stack) == stacked,
+            "{aggregate:?}"
+        );
+    }
+}
+
+#[test]
+fn edits_that_do_not_fit_are_refused_with_a_reason() {
+    use Unrepresentable as U;
+    let table = small();
+    let bar = |b: Binding| rebuild(&table, ChartKind::Bar, &b, 0);
+    assert_eq!(
+        bar(chosen(&[(Channel::X, 0)], Aggregate::Sum)),
+        Err(U::NoValueColumn)
+    );
+    assert_eq!(
+        bar(chosen(
+            &[(Channel::X, 0), (Channel::Y, 2)],
+            Aggregate::Median
+        )),
+        Err(U::UnsupportedAggregate {
+            aggregate: Aggregate::Median
+        })
+    );
+    assert_eq!(
+        bar(binding(&[(Channel::X, 0), (Channel::Color, 0)])),
+        Err(U::SameColumn { column: 0 })
+    );
+    assert_eq!(
+        bar(binding(&[(Channel::X, 0), (Channel::Theta, 2)])),
+        Err(U::UnsupportedChannel {
+            channel: Channel::Theta
+        })
+    );
+    assert_eq!(
+        bar(binding(&[(Channel::X, 2), (Channel::Y, 3)])),
+        Err(U::WrongMeasure { column: 2 })
+    );
+    assert_eq!(
+        bar(binding(&[(Channel::X, 99)])),
+        Err(U::MissingColumn { column: 99 })
+    );
+    assert_eq!(
+        bar(Binding::default()),
+        Err(U::UnboundChannel {
+            channel: Channel::X
+        })
+    );
+    for (kind, pairs) in [
+        (ChartKind::Pie, [(Channel::Color, 0), (Channel::Theta, 2)]),
+        (
+            ChartKind::Treemap,
+            [(Channel::Color, 0), (Channel::Size, 2)],
+        ),
+        (ChartKind::Scatter, [(Channel::X, 2), (Channel::Y, 3)]),
+    ] {
+        assert_eq!(
+            rebuild(&table, kind, &chosen(&pairs, Aggregate::Max), 0),
+            Err(U::UnsupportedAggregate {
+                aggregate: Aggregate::Max
+            }),
+            "{kind:?}"
+        );
+    }
 }

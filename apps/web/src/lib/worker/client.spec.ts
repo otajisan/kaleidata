@@ -2,7 +2,7 @@ import type { Remote } from 'comlink';
 import { describe, expect, it } from 'vitest';
 import { SPEC_VERSION, type Analysis, type ChartSpec } from '../spec';
 import { CoreClient, type CoreConnection } from './client';
-import type { AnalyzeResult, CoreApi } from './core-api';
+import type { AnalyzeResult, CoreApi, RebuildResult } from './core-api';
 
 const table: ChartSpec = {
 	spec_version: SPEC_VERSION,
@@ -15,6 +15,7 @@ const analysis = (specs: unknown[]): Analysis => ({
 	format: { type: 'json' },
 	schema: { row_count: 1, columns: [] },
 	specs: specs as ChartSpec[],
+	bindings: specs.map((_, i) => ({ channels: { x: i } })),
 	rejected: [],
 	omitted: []
 });
@@ -29,7 +30,9 @@ const ok = (specs: unknown[]): AnalyzeResult => ({
 /** A fake connection whose `analyze` returns `result` (or never settles if it fails). */
 function fakeConnection(
 	behavior: AnalyzeResult | 'crash' | 'reject' | 'hang' | 'dead',
-	versionHangs = behavior === 'hang'
+	versionHangs = behavior === 'hang',
+	rebuild: () => Promise<RebuildResult> = () =>
+		Promise.resolve({ status: 'error', kind: 'no_table' })
 ) {
 	let reject: (error: Error) => void = () => {};
 	const failed = new Promise<never>((_, r) => (reject = r));
@@ -52,7 +55,8 @@ function fakeConnection(
 			if (behavior === 'reject') throw new Error('secret detail');
 			if (behavior === 'hang') return new Promise<never>(() => {});
 			return behavior;
-		}
+		},
+		rebuild: () => rebuild()
 	} satisfies CoreApi;
 	const connection: CoreConnection = {
 		// The fake implements the same methods; Comlink's proxy type adds nothing used here.
@@ -90,6 +94,20 @@ describe('CoreClient', () => {
 		const result = await client.analyze(new ArrayBuffer(1));
 		expect(result.status === 'ok' && result.analysis.specs).toEqual([table]);
 		expect(result.status === 'ok' && result.droppedSpecs).toBe(1);
+	});
+
+	it('keeps the bindings in step with the specs', async () => {
+		const bad = { ...table, spec_version: 99 };
+		const { client } = clientWith(fakeConnection(ok([bad, table])).connection);
+		const result = await client.analyze(new ArrayBuffer(1));
+		expect(result.status === 'ok' && result.analysis.specs).toEqual([table]);
+		expect(result.status === 'ok' && result.analysis.bindings).toEqual([{ channels: { x: 1 } }]);
+
+		const unbound = ok([table]);
+		if (unbound.status === 'ok') unbound.analysis.bindings = [];
+		const { client: second } = clientWith(fakeConnection(unbound).connection);
+		const dropped = await second.analyze(new ArrayBuffer(1));
+		expect(dropped.status === 'ok' && dropped.analysis.specs).toEqual([]);
 	});
 
 	it('treats missing debug lists as empty and drops malformed entries', async () => {
@@ -244,5 +262,54 @@ describe('CoreClient', () => {
 		const result = await client.analyze(new ArrayBuffer(1));
 		expect(result.status).toBe('ok');
 		expect(started.count).toBe(2);
+	});
+
+	describe('rebuild', () => {
+		const binding = { channels: { x: 0 } };
+		const clientFor = (rebuild: () => Promise<RebuildResult>) => {
+			const fake = fakeConnection(ok([table]), false, rebuild);
+			return { ...clientWith(fake.connection), state: fake.state };
+		};
+
+		it('passes the chart or the reason on', async () => {
+			const answers: RebuildResult[] = [
+				{ status: 'ok', spec: table },
+				{ status: 'rejected', reason: { reason: 'wrong_measure', column: 0 } },
+				{ status: 'error', kind: 'no_table' }
+			];
+			for (const answer of answers) {
+				const { client, state } = clientFor(() => Promise.resolve(answer));
+				await client.analyze(new ArrayBuffer(1));
+				await expect(client.rebuild('bar', binding)).resolves.toEqual(answer);
+				expect(state.terminated).toBe(false);
+			}
+		});
+
+		it('does not start a worker, which would have no file', async () => {
+			const { client, started } = clientFor(() => Promise.reject(new Error('unused')));
+			await expect(client.rebuild('bar', binding)).resolves.toEqual({
+				status: 'error',
+				kind: 'no_table'
+			});
+			expect(started.count).toBe(0);
+		});
+
+		it('stops a worker that fails, hangs or returns a broken chart', async () => {
+			const broken = { status: 'ok', spec: { ...table, spec_version: 99 } } as const;
+			const cases: [() => Promise<RebuildResult>, string][] = [
+				[() => Promise.reject(new Error('secret detail')), 'internal'],
+				[() => Promise.resolve(broken), 'internal'],
+				[() => new Promise(() => {}), 'timeout']
+			];
+			for (const [rebuild, kind] of cases) {
+				const { client, state } = clientFor(rebuild);
+				await client.analyze(new ArrayBuffer(1));
+				await expect(client.rebuild('bar', binding, { timeoutMs: 5 })).resolves.toEqual({
+					status: 'error',
+					kind
+				});
+				expect(state.terminated).toBe(true);
+			}
+		});
 	});
 });
