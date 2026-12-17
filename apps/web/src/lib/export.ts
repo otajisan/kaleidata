@@ -1,6 +1,6 @@
 /**
- * Saving charts as files, entirely in the browser: images are made from the
- * chart's canvas and handed to the browser's download, never sent anywhere.
+ * Saving charts as files, entirely in the browser: files are made in memory
+ * and handed to the browser's download, never sent anywhere.
  */
 
 import type { ChartSpec } from './spec';
@@ -50,9 +50,17 @@ export function sanitizeFileName(name: string, fallback = 'chart'): string {
 	return shortened || fallback;
 }
 
-/** File name for a chart image, for example `bar_product_units.png`. */
-export function imageFileName(spec: ChartSpec, extension = 'png'): string {
+/** File name for a saved chart, for example `bar_product_units.png`. */
+export function chartFileName(spec: ChartSpec, extension: string): string {
 	return `${sanitizeFileName([spec.kind, ...spec.data.fields].join('_'))}.${extension}`;
+}
+
+/**
+ * The ChartSpec as JSON (ADR-0004), as the core made it: the aggregated or
+ * sampled data of this chart, not the whole file.
+ */
+export function specJson(spec: ChartSpec): string {
+	return `${JSON.stringify(spec)}\n`;
 }
 
 /** Decodes a base64 `data:` URL (as returned by ECharts) into a Blob. */

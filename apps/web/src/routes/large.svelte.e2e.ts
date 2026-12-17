@@ -93,14 +93,14 @@ test('a 100,000-row file loads without freezing the UI', async ({ page }) => {
 	const loaded = await page.evaluate(() => performance.now());
 
 	// Draw every card, as a user scrolling through the gallery would. Saving
-	// a PNG is not measured: it only reads back what is already drawn.
+	// files is not measured here.
 	const cards = page.locator('[data-testid="chart-card"]:not([data-kind="table"])');
 	const count = await cards.count();
 	expect(count).toBeGreaterThan(0);
 	for (let i = 0; i < count; i++) {
 		const card = cards.nth(i);
 		await card.scrollIntoViewIfNeeded();
-		await expect(card.getByRole('button', { name: /PNG で保存/ })).toBeEnabled({ timeout: 30_000 });
+		await expect(card).toHaveAttribute('data-drawn', 'true', { timeout: 30_000 });
 	}
 	const drawn = await page.evaluate(() => performance.now());
 

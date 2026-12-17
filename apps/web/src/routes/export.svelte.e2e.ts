@@ -1,49 +1,94 @@
 import { readFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const fixture = (path: string) => new URL(`../../../../fixtures/${path}`, import.meta.url).pathname;
 
-test('a chart card saves a PNG without any network request', async ({ page }) => {
+async function load(page: Page, path: string) {
 	await page.goto('/');
 	await expect(page.getByTestId('core-status')).toHaveText(/^kaleidata-core /);
 	await page.waitForLoadState('networkidle');
-	await page.getByTestId('file-input').setInputFiles(fixture('csv/sales.csv'));
+	await page.getByTestId('file-input').setInputFiles(fixture(path));
+	await expect(page.getByTestId('load-summary')).toBeVisible();
+}
 
-	const card = page.locator('[data-testid="chart-card"][data-kind="bar"]').first();
-	const save = card.getByRole('button', { name: /PNG で保存/ });
-	await expect(save).toBeEnabled();
+const cardOf = (page: Page, kind: string) =>
+	page.locator(`[data-testid="chart-card"][data-kind="${kind}"]`).first();
 
+/** Saves a card and returns the name and the bytes of the file. */
+async function save(page: Page, card: Locator, format: string) {
+	const download = page.waitForEvent('download');
+	await card.locator('summary').click();
+	await card.getByRole('button', { name: new RegExp(`${format} で保存$`) }).click();
+	const file = await download;
+	return { name: file.suggestedFilename(), bytes: readFileSync(await file.path()) };
+}
+
+test('a chart card saves PNG, SVG and JSON without any network request', async ({ page }) => {
+	await load(page, 'csv/sales.csv');
 	const requests: string[] = [];
 	page.context().on('request', (req) => {
 		if (!req.url().startsWith('blob:')) requests.push(req.url());
 	});
-	const download = page.waitForEvent('download');
-	await save.click();
-	const file = await download;
+	const card = cardOf(page, 'bar');
 
-	expect(file.suggestedFilename()).toMatch(/^bar_.+\.png$/);
-	const path = await file.path();
-	const bytes = readFileSync(path);
-	expect([...bytes.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+	const png = await save(page, card, 'PNG');
+	expect(png.name).toMatch(/^bar_.+\.png$/);
+	expect([...png.bytes.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+	// Width and height in the IHDR chunk.
+	expect([png.bytes.readUInt32BE(16), png.bytes.readUInt32BE(20)]).toEqual([1920, 1200]);
+
+	const svg = await save(page, card, 'SVG');
+	expect(svg.name).toMatch(/^bar_.+\.svg$/);
+	expect(svg.bytes.toString()).toMatch(/^<svg /);
+
+	const json = await save(page, card, 'JSON');
+	expect(json.name).toMatch(/^bar_.+\.json$/);
+	expect(JSON.parse(json.bytes.toString())).toMatchObject({ spec_version: 1, kind: 'bar' });
+
 	expect(requests).toEqual([]);
 });
 
-test('table cards have no PNG button', async ({ page }) => {
-	await page.goto('/');
-	await expect(page.getByTestId('core-status')).toHaveText(/^kaleidata-core /);
-	await page.getByTestId('file-input').setInputFiles(fixture('csv/sales.csv'));
-	const table = page.locator('[data-testid="chart-card"][data-kind="table"]').first();
-	await expect(table).toBeVisible();
-	await expect(table.getByRole('button')).toHaveCount(0);
+test('only one save menu is open at a time', async ({ page }) => {
+	await load(page, 'csv/sales.csv');
+	const cards = page.getByTestId('chart-card');
+	await cards.nth(0).locator('summary').click();
+	await expect(page.locator('details.save[open]')).toHaveCount(1);
+	await cards.nth(1).locator('summary').click();
+	await expect(page.locator('details.save[open]')).toHaveCount(1);
+	await expect(cards.nth(1).locator('details.save')).toHaveAttribute('open');
 });
 
-test('a card that is not drawn cannot be saved yet', async ({ page }) => {
-	await page.goto('/');
-	await expect(page.getByTestId('core-status')).toHaveText(/^kaleidata-core /);
-	await page.getByTestId('file-input').setInputFiles(fixture('csv/sales.csv'));
+test('a table card saves JSON only', async ({ page }) => {
+	await load(page, 'csv/sales.csv');
+	const card = cardOf(page, 'table');
+	await expect(card.getByRole('button', { includeHidden: true })).toHaveCount(1);
+	const json = await save(page, card, 'JSON');
+	expect(JSON.parse(json.bytes.toString())).toMatchObject({ kind: 'table' });
+});
+
+test('a saved SVG with hostile names is well-formed and runs nothing', async ({ page }) => {
+	await load(page, 'csv/hostile_names.csv');
+	const svg = (await save(page, cardOf(page, 'bar'), 'SVG')).bytes.toString();
+	const result = await page.evaluate((text) => {
+		const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+		const all = [...doc.querySelectorAll('*')];
+		return {
+			broken: doc.querySelector('parsererror') !== null,
+			scripts: all.filter((e) => /^(script|img|foreignObject|iframe)$/i.test(e.localName)).length,
+			handlers: all.flatMap((e) => [...e.attributes]).filter((a) => /^on/i.test(a.name)).length
+		};
+	}, svg);
+	expect(result).toEqual({ broken: false, scripts: 0, handlers: 0 });
+});
+
+test('a card that is off screen can be saved', async ({ page }) => {
+	await load(page, 'csv/sales.csv');
 	const last = page.locator('[data-testid="chart-card"]:not([data-kind="table"])').last();
 	await expect(last).not.toBeInViewport();
-	await expect(last.getByRole('button', { name: /PNG で保存/ })).toBeDisabled();
-	await last.scrollIntoViewIfNeeded();
-	await expect(last.getByRole('button', { name: /PNG で保存/ })).toBeEnabled();
+	const download = page.waitForEvent('download');
+	// Click without scrolling the card into view.
+	await last
+		.getByRole('button', { name: /PNG で保存$/, includeHidden: true })
+		.evaluate((button: HTMLButtonElement) => button.click());
+	expect((await download).suggestedFilename()).toMatch(/\.png$/);
 });

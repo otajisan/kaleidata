@@ -154,7 +154,16 @@ const tooltip = (trigger: 'item' | 'axis'): TooltipComponentOption => ({
 	renderMode: 'richText',
 	confine: true
 });
-const grid: GridComponentOption = { containLabel: true, left: 8, right: 16, top: 32, bottom: 8 };
+// The plot shrinks so that axis labels and names both stay inside; with
+// `containLabel` a name at the end of an axis is cut off.
+const grid: GridComponentOption = {
+	outerBoundsMode: 'same',
+	outerBoundsContain: 'all',
+	left: 8,
+	right: 16,
+	top: 32,
+	bottom: 8
+};
 const base = { animation: false, grid };
 
 function hasChannel(spec: ChartSpec, channel: Channel): boolean {
