@@ -30,7 +30,8 @@ pub struct Candidates {
     pub omitted: u64,
     /// True if listing stopped early (the count reached `MAX_OMITTED_COUNT`
     /// or the work reached `MAX_LISTING_STEPS`), so that more bindings may
-    /// have been left out than `omitted` says.
+    /// have been left out than `omitted` says. Also true when exactly
+    /// `MAX_OMITTED_COUNT` were left out: the count cannot tell.
     pub at_least: bool,
 }
 

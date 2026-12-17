@@ -471,14 +471,15 @@ fn failing_bindings_never_crowd_out_a_passing_one() {
 }
 
 #[test]
-fn listing_stops_when_its_work_is_used_up() {
+fn wide_data_is_listed_quickly() {
     // 2,000 categorical columns that pass, no numeric one: a bubble chart
     // needs numbers, so nothing is walked at all.
     let wide = text_columns(2_000, &["a", "b", "a"]);
     let bubbles = BubbleRule { seed: 0 }.candidates(&wide.schema);
     assert_eq!(bubbles, kaleidata_core::Candidates::default());
-    // A heatmap pairs them: about two million pairs, far beyond the work
-    // limit. Listing stops there and says the count is a lower bound.
+    // A heatmap pairs them: about two million pairs. Listing stops once 50
+    // pass and 10,000 more are counted, and says the count is a lower bound.
+    // (The step limit is tested in `rules::conditions`.)
     let heatmaps = HeatmapRule.candidates(&wide.schema);
     assert_eq!(heatmaps.bindings.len(), MAX_CANDIDATES_PER_KIND);
     assert_eq!(heatmaps.omitted, MAX_OMITTED_COUNT);

@@ -61,6 +61,11 @@ impl Conditions {
     /// count is full too (so that failing bindings never crowd out passing
     /// ones), or until `MAX_LISTING_STEPS` column checks.
     pub fn candidates(&self, schema: &Schema) -> Candidates {
+        self.list(schema, MAX_LISTING_STEPS)
+    }
+
+    /// `candidates` with at most `max_steps` column checks.
+    fn list(&self, schema: &Schema, max_steps: u64) -> Candidates {
         if schema.row_count < self.min_rows {
             return Candidates {
                 bindings: vec![Binding::default()],
@@ -83,6 +88,7 @@ impl Conditions {
             .unwrap_or(self.channels.len());
         let mut found = Found {
             reachable: depth,
+            max_steps,
             ..Found::default()
         };
         let mut current = Binding::default();
@@ -185,6 +191,8 @@ struct Found {
     /// Depth of the first required channel that no column can fill (the
     /// number of channels if there is none).
     reachable: usize,
+    /// Most column checks (`MAX_LISTING_STEPS` outside tests).
+    max_steps: u64,
 }
 
 impl Found {
@@ -200,7 +208,7 @@ impl Found {
     fn done(&mut self) -> bool {
         let counted =
             self.passing.len() >= MAX_CANDIDATES_PER_KIND && self.omitted >= MAX_OMITTED_COUNT;
-        if counted || self.steps >= MAX_LISTING_STEPS {
+        if counted || self.steps >= self.max_steps {
             self.stopped = true;
         }
         self.stopped
@@ -237,4 +245,66 @@ fn check_channel(
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::schema::DataType;
+    use crate::spec::Channel;
+
+    fn text(cardinality: u64) -> ColumnProfile {
+        ColumnProfile {
+            name: "c".to_owned(),
+            data_type: DataType::String,
+            measure: MeasureType::Nominal,
+            cardinality,
+            missing_ratio: 0.0,
+        }
+    }
+
+    const PAIRS: Conditions = Conditions {
+        channels: &[
+            ChannelCondition {
+                channel: Channel::X,
+                measures: CATEGORICAL,
+                min_cardinality: 2,
+                max_cardinality: 50,
+                max_missing_ratio: MAX_MISSING_RATIO,
+                optional: false,
+            },
+            ChannelCondition {
+                channel: Channel::Y,
+                measures: CATEGORICAL,
+                min_cardinality: 2,
+                max_cardinality: 50,
+                max_missing_ratio: MAX_MISSING_RATIO,
+                optional: false,
+            },
+        ],
+        min_rows: 1,
+        symmetric: false,
+    };
+
+    #[test]
+    fn listing_stops_at_its_step_limit_and_says_so() {
+        // Two passing columns (two pairs) and 98 that fail on every channel.
+        let mut columns = vec![text(2), text(2)];
+        columns.extend((0..98).map(|_| text(1)));
+        let schema = Schema {
+            row_count: 3,
+            columns,
+        };
+        // Every combination: 100 checks for x, then 100 for y after each of
+        // the two passing x columns.
+        let all = PAIRS.list(&schema, 300);
+        assert_eq!(all.bindings.len(), 2 + MAX_CANDIDATES_PER_KIND);
+        assert_eq!(all.omitted, 98 + 2 * 98 - MAX_CANDIDATES_PER_KIND as u64);
+        assert!(!all.at_least);
+        // With fewer steps, listing stops early: fewer bindings, and the count
+        // is a lower bound.
+        let cut = PAIRS.list(&schema, 150);
+        assert!(cut.at_least);
+        assert!(cut.bindings.len() + (cut.omitted as usize) < 2 + 98 + 2 * 98);
+    }
 }
