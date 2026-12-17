@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { resolve } from '$app/paths';
 	import { APP_NAME } from '#lib';
 	import FileDrop from '../lib/components/FileDrop.svelte';
 	import Gallery from '../lib/components/Gallery.svelte';
@@ -149,6 +150,11 @@
 			{:else}
 				コアを読み込み中…
 			{/if}
+		</p>
+		<p>
+			<!-- A new tab, so that the loaded data is not lost. SvelteKit does not
+			     preload such links on hover, which would be a request after loading. -->
+			<a href={resolve('privacy/')} target="_blank" rel="noopener">プライバシーポリシー</a>
 		</p>
 	</footer>
 </main>
