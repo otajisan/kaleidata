@@ -56,20 +56,23 @@ describe('renderSvg', () => {
 		expect(svg).toContain('&lt;img src=x onerror=alert(1)&gt;');
 	});
 
-	it('shows every series in the legend, above the plot', async () => {
-		const names = Array.from({ length: 10 }, (_, i) => `地域 A rather long series name ${i}`);
-		const spec = bar(names);
-		spec.data.fields = ['name', 'n'];
-		spec.encodings.push({ channel: 'color', field: 0, measure: 'nominal' });
-		const svg = await renderSvg(spec, undefined, { ...DEFAULT_LOOK, yName: 'the axis' });
-		const y = (text: string) =>
-			[...svg.matchAll(new RegExp(`translate\\([\\d.]+ ([\\d.]+)\\)"[^>]*>${text}<`, 'g'))].map(
-				(match) => Number(match[1])
-			);
-		const axis = y('the axis')[0] ?? 0;
-		expect(axis).toBeGreaterThan(0);
-		for (const name of names) expect(Math.min(...y(name))).toBeLessThan(axis - 10);
-	});
+	it.each(['地域 A rather long series name', 'W'.repeat(20)])(
+		'shows every series in the legend, above the plot: %s',
+		async (prefix) => {
+			const names = Array.from({ length: 10 }, (_, i) => `${prefix} ${i}`);
+			const spec = bar(names);
+			spec.data.fields = ['name', 'n'];
+			spec.encodings.push({ channel: 'color', field: 0, measure: 'nominal' });
+			const svg = await renderSvg(spec, undefined, { ...DEFAULT_LOOK, yName: 'the axis' });
+			const y = (text: string) =>
+				[...svg.matchAll(new RegExp(`translate\\([\\d.]+ ([\\d.]+)\\)"[^>]*>${text}<`, 'g'))].map(
+					(match) => Number(match[1])
+				);
+			const axis = y('the axis')[0] ?? 0;
+			expect(axis).toBeGreaterThan(0);
+			for (const name of names) expect(Math.min(...y(name))).toBeLessThan(axis - 10);
+		}
+	);
 
 	it('rejects a table', async () => {
 		await expect(renderSvg({ ...bar(['a']), kind: 'table' })).rejects.toThrow();

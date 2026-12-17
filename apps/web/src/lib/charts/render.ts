@@ -29,9 +29,13 @@ function wholeLegend(option: ChartOption): ChartOption {
 	const { legend, grid, series } = option;
 	if (!legend || Array.isArray(legend) || !grid || Array.isArray(grid)) return option;
 	// The width of the text is estimated on the safe side (no DOM to measure
-	// it in): 8px for a Latin letter and 13px for anything else, at 12px.
+	// it in): 12px for a capital, 8px for other Latin letters
+	// and 13px for anything else, at a font size of 12px.
 	const textWidth = (text: string) =>
-		[...text].reduce((sum, char) => sum + (char < '\u0250' ? 8 : 13), 0);
+		[...text].reduce(
+			(sum, char) => sum + (/[A-Z@%]/.test(char) ? 12 : char < '\u0250' ? 8 : 13),
+			0
+		);
 	let lines = 1;
 	let used = 0;
 	for (const { name } of Array.isArray(series) ? series : []) {
