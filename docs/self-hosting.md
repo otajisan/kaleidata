@@ -26,6 +26,8 @@ kaleidata は、静的なファイルを配るだけで動きます。読み込�
    ./kaleidata serve
    ```
 
+   Windows では、PowerShell で `.\kaleidata.exe serve` を実行する
+
 既定では、起動した PC からだけ開けます（`127.0.0.1:8080`）。ほかの PC からも使うときは `--host 0.0.0.0`、ポートを変えるときは `--port 3000` のように指定します。
 
 バイナリには OS のメーカーに登録した署名がないので、初回に警告が出ることがあります。[ファイルを確かめて](#ファイルを確かめる)から、次のようにして起動してください。
@@ -64,24 +66,24 @@ server {
     gzip on;
     gzip_types text/css text/javascript application/javascript application/json application/wasm text/plain;
 
-    add_header Content-Security-Policy "connect-src 'self'; frame-ancestors 'none'";
-    add_header Referrer-Policy "no-referrer";
-    add_header X-Content-Type-Options "nosniff";
+    add_header Content-Security-Policy "connect-src 'self'; frame-ancestors 'none'" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header X-Content-Type-Options "nosniff" always;
 
     # location の中で add_header を使うと、外側の add_header は効かなくなる。
     # そのため、必要なものをすべて書く。
     location /_app/immutable/ {
-        add_header Content-Security-Policy "connect-src 'self'; frame-ancestors 'none'";
-        add_header Referrer-Policy "no-referrer";
-        add_header X-Content-Type-Options "nosniff";
-        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header Content-Security-Policy "connect-src 'self'; frame-ancestors 'none'" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
     }
 
     location /_app/immutable/workers/ {
-        add_header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'none'; base-uri 'none'";
-        add_header Referrer-Policy "no-referrer";
-        add_header X-Content-Type-Options "nosniff";
-        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'none'; base-uri 'none'" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
     }
 
     location = /_headers {
@@ -123,18 +125,18 @@ kaleidata はアクセスログを出しませんが、プロキシやホステ�
 
 ## ファイルを確かめる
 
-Releases の `SHA256SUMS` と照らし合わせると、壊れたファイルに気づけます。
-
-```bash
-sha256sum --check --ignore-missing SHA256SUMS      # Linux
-shasum -a 256 --check --ignore-missing SHA256SUMS  # macOS
-```
-
-[GitHub CLI](https://cli.github.com/) があれば、このリポジトリの GitHub Actions で作られたファイルであることも確かめられます。
+[GitHub CLI](https://cli.github.com/) があれば、このリポジトリの GitHub Actions で作られたファイルであること（差し替えられていないこと）を確かめられます。
 
 ```bash
 gh attestation verify kaleidata-aarch64-apple-darwin.tar.gz --repo otajisan/kaleidata
 gh attestation verify oci://ghcr.io/otajisan/kaleidata:0.1.0 --repo otajisan/kaleidata
+```
+
+ダウンロードの途中で壊れていないかだけなら、Releases の `SHA256SUMS` でも確かめられます。同じ場所に置いてあるので、差し替えには気づけません。
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS      # Linux
+shasum -a 256 --check --ignore-missing SHA256SUMS  # macOS
 ```
 
 同梱しているソフトウェアのライセンスは、画面の下の「ライセンス」か、`kaleidata licenses` で読めます。
