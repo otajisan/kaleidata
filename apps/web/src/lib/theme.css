@@ -1,0 +1,33 @@
+/*
+ * Colours of the page. Those of the charts are in charts/themes.ts (ADR-0019).
+ * The colour-safe theme changes only the charts; its page is the light one.
+ */
+
+:root {
+	color-scheme: light;
+	--page: #f9f9f9;
+	--surface: #ffffff;
+	--text: #191919;
+	--muted: #5c5c5c;
+	--border: #d4d4d4;
+	--accent: #2563eb;
+	--accent-soft: #eff6ff;
+	--danger: #b91c1c;
+}
+
+:root[data-theme='dark'] {
+	color-scheme: dark;
+	--page: #0b0b0b;
+	--surface: #191919;
+	--text: #efefef;
+	--muted: #b0b0b0;
+	--border: #404040;
+	--accent: #6aabf1;
+	--accent-soft: #16263a;
+	--danger: #f48a8a;
+}
+
+body {
+	background: var(--page);
+	color: var(--text);
+}

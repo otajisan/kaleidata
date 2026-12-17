@@ -92,3 +92,29 @@ test('a card that is off screen can be saved', async ({ page }) => {
 		.evaluate((button: HTMLButtonElement) => button.click());
 	expect((await download).suggestedFilename()).toMatch(/\.png$/);
 });
+
+test('the chosen theme is used on the page and in the saved file, not in the JSON', async ({
+	page
+}) => {
+	await load(page, 'csv/sales.csv');
+	const card = cardOf(page, 'bar');
+	const before = await save(page, card, 'JSON');
+	/** Colour of the corner of the chart on the card. */
+	const corner = () =>
+		card.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+			const pixel = canvas.getContext('2d')?.getImageData(1, 1, 1, 1).data;
+			return pixel ? [...pixel] : [];
+		});
+	await expect(card).toHaveAttribute('data-drawn', 'true');
+	expect(await corner()).toEqual([255, 255, 255, 255]);
+
+	await page.getByLabel('テーマ').selectOption({ label: 'ダーク' });
+	await expect.poll(corner).toEqual([25, 25, 25, 255]);
+	await expect(card).toHaveCSS('background-color', 'rgb(25, 25, 25)');
+	expect((await save(page, card, 'SVG')).bytes.toString()).toContain('fill="#191919"');
+	expect((await save(page, card, 'JSON')).bytes.equals(before.bytes)).toBe(true);
+
+	// The choice is not stored.
+	await page.reload();
+	await expect(page.getByLabel('テーマ')).toHaveValue('light');
+});
