@@ -7,7 +7,7 @@ import globals from 'globals';
 import ts from 'typescript-eslint';
 
 // Lint is the last line of defense; the worker CSP header is the real guard
-// (see WORKER_CSP in vite.config.ts and CLAUDE.md).
+// (see WORKER_CSP in headers.ts and CLAUDE.md).
 const NO_NETWORK = 'Workers must not use the network (ADR-0001).';
 const NETWORK_GLOBALS = [
 	'fetch',

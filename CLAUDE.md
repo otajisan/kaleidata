@@ -20,7 +20,7 @@ kaleidata は、JSON / CSV / TSV などのデータをブラウザにドラッ�
 - ファイルの中身・列名・値を `console.log` やエラー報告に出さない（開発用のデバッグログも、マージ前に消す）。
 - テレメトリ・アクセス解析・外部フォントや CDN の読み込みを足さない。必要になったら ADR を書いて相談する。
 - Web アプリには CSP `connect-src 'self'` を設定し、テストで確認する。
-- `<meta>` の CSP は Web Worker に効かない（同一オリジンの Worker の CSP は、Worker スクリプト自身のレスポンスヘッダーで決まる）。Worker スクリプトには HTTP ヘッダーで CSP（`apps/web/vite.config.ts` の `WORKER_CSP`）を付ける。dev / preview ではプラグインが付ける。静的ホスティングで公開するとき（M4）も同じヘッダーを付ける。Worker のコードでは、ESLint で通信 API（`fetch` など）を禁止している。
+- `<meta>` の CSP は Web Worker に効かない（同一オリジンの Worker の CSP は、Worker スクリプト自身のレスポンスヘッダーで決まる）。Worker スクリプトには HTTP ヘッダーで CSP（`apps/web/headers.ts` の `WORKER_CSP`）を付ける。ヘッダーの定義はこのファイルだけに置き、ビルドが `_headers` として出力する。どの配布形態でも、この `_headers` のとおりにヘッダーを付ける（ADR-0024）。Worker のコードでは、ESLint で通信 API（`fetch` など）を禁止している。
 - 任意のサーバーワーカーモード（M5）でも、データはメモリ / tmpfs 上でだけ扱い、ディスクやログに残さない。既定はオフ。
 
 ## アーキテクチャ
@@ -74,6 +74,7 @@ kaleidata/
 │     ├─ src/lib/charts/   # ChartSpec → ECharts のアダプター、テーマ、編集、画像の描画
 │     ├─ src/lib/worker/   # Web Worker（Comlink）と、そこで動かすコアの API
 │     ├─ src/viewer/       # 書き出した HTML の中で動くビューアー（ADR-0022）
+│     ├─ headers.ts        # HTTP ヘッダーの定義。ビルドが _headers に出力する（ADR-0024）
 │     ├─ viewer-plugin.ts  # ビューアーを 1 つのスクリプトにして virtual:viewer で渡す Vite プラグイン
 │     └─ generated/wasm/   # pnpm build:wasm の出力（git 管理外。#wasm で import）
 ├─ scripts/                # build-wasm.sh など
@@ -121,6 +122,7 @@ pnpm lint                # Prettier + ESLint
 pnpm typecheck           # svelte-check（警告でも失敗）
 pnpm test                # Vitest
 pnpm test:e2e            # Playwright（chromium。build + preview に対して実行）
+BASE_URL=<url> pnpm test:e2e  # 起動済みのサーバーや公開した URL に同じ e2e を流す
 pnpm build               # WASM を release ビルドしてから、静的ファイルを apps/web/build に出力
 ```
 
