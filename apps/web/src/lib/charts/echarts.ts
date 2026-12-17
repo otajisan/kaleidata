@@ -19,7 +19,7 @@ import {
 	VisualMapComponent
 } from 'echarts/components';
 import { init, use } from 'echarts/core';
-import { CanvasRenderer } from 'echarts/renderers';
+import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
 
 use([
 	BarChart,
@@ -33,7 +33,8 @@ use([
 	LegendPlainComponent,
 	TooltipComponent,
 	VisualMapComponent,
-	CanvasRenderer
+	CanvasRenderer,
+	SVGRenderer
 ]);
 
 export { init };

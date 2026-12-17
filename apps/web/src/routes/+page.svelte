@@ -37,6 +37,7 @@
 		// file needs no further requests.
 		void showVersion();
 		import('../lib/charts/echarts').catch(() => {});
+		import('../lib/charts/render').catch(() => {});
 		return () => client.terminate();
 	});
 

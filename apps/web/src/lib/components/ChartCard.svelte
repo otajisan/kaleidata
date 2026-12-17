@@ -5,7 +5,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { describe, KIND_LABELS, toOption, type ChartOption } from '../charts/adapter';
-	import { dataUrlToBlob, downloadBlob, imageFileName } from '../export';
+	import type { ImageFormat } from '../charts/render';
+	import { chartFileName, downloadBlob, specJson } from '../export';
 	import type { ChartSpec } from '../spec';
 	import TableView from './TableView.svelte';
 
@@ -19,8 +20,10 @@
 	let canvasHost: HTMLDivElement | undefined = $state();
 	let visible = $state(false);
 	let failed = $state(false);
-	/** Makes a PNG of the drawn chart; set only while a chart is drawn. */
-	let renderPng: (() => string) | null = $state(null);
+	/** True while the chart is drawn on the card. */
+	let drawn = $state(false);
+	let menu: HTMLDetailsElement | undefined = $state();
+	let saving = $state(false);
 	let saveFailed = $state(false);
 
 	// The spec passed isValidSpec, so these should not throw; if they do, only
@@ -90,12 +93,11 @@
 					failed = true;
 					return;
 				}
+				drawn = true;
 				const resize = new ResizeObserver(() => chart.resize());
 				resize.observe(host);
-				renderPng = () => chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#fff' });
 				dispose = () => {
-					renderPng = null;
-					saveFailed = false;
+					drawn = false;
 					resize.disconnect();
 					chart.dispose();
 				};
@@ -109,33 +111,61 @@
 		};
 	});
 
-	function savePng() {
-		if (!renderPng) return;
+	type SaveFormat = ImageFormat | 'json';
+
+	const formats = $derived<SaveFormat[]>(spec.kind === 'table' ? ['json'] : ['png', 'svg', 'json']);
+
+	async function save(format: SaveFormat) {
+		if (saving) return;
+		saving = true;
+		saveFailed = false;
+		if (menu) menu.open = false;
+		const target = spec;
 		try {
-			downloadBlob(dataUrlToBlob(renderPng()), imageFileName(spec));
-			saveFailed = false;
+			let blob: Blob;
+			if (format === 'json') {
+				blob = new Blob([specJson(target)], { type: 'application/json' });
+			} else {
+				const { renderImage } = await import('../charts/render');
+				blob = await renderImage(target, format);
+			}
+			downloadBlob(blob, chartFileName(target, format));
 		} catch {
+			// No details: they could hold user data (ADR-0001).
 			saveFailed = true;
+		} finally {
+			saving = false;
 		}
 	}
 </script>
 
-<article class="card" bind:this={card} data-testid="chart-card" data-kind={spec.kind}>
+<article
+	class="card"
+	bind:this={card}
+	data-testid="chart-card"
+	data-kind={spec.kind}
+	data-drawn={drawn}
+>
 	<header>
 		<h3>{title}</h3>
-		{#if spec.kind !== 'table'}
-			<button
-				type="button"
-				disabled={!renderPng}
-				onclick={savePng}
-				aria-label="{title} を PNG で保存"
-			>
-				PNG
-			</button>
-		{/if}
+		<details class="save" bind:this={menu}>
+			<summary aria-label="{title} を保存">保存</summary>
+			<div class="formats">
+				{#each formats as format (format)}
+					<button
+						type="button"
+						disabled={saving}
+						onclick={() => save(format)}
+						aria-label="{title} を {format.toUpperCase()} で保存"
+					>
+						{format.toUpperCase()}
+					</button>
+				{/each}
+			</div>
+		</details>
 	</header>
 	{#if saveFailed}
-		<p class="note">PNG を作れませんでした。</p>
+		<p class="note" role="alert">ファイルを作れませんでした。</p>
 	{/if}
 	<div class="body">
 		{#if spec.kind === 'table'}
@@ -180,6 +210,28 @@
 		margin: 0 0 0.25rem;
 		color: #b91c1c;
 		font-size: 0.75rem;
+	}
+
+	.save {
+		position: relative;
+		flex: none;
+		font-size: 0.8125rem;
+	}
+
+	summary {
+		cursor: pointer;
+	}
+
+	.formats {
+		position: absolute;
+		right: 0;
+		z-index: 1;
+		display: flex;
+		gap: 0.25rem;
+		padding: 0.375rem;
+		border: 1px solid #ddd;
+		border-radius: 6px;
+		background: #fff;
 	}
 
 	h3 {

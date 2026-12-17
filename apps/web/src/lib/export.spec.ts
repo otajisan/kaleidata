@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { dataUrlToBlob, imageFileName, sanitizeFileName } from './export';
-import { SPEC_VERSION, type ChartSpec } from './spec';
+import { chartFileName, dataUrlToBlob, sanitizeFileName, specJson } from './export';
+import { isValidSpec, SPEC_VERSION, type ChartSpec } from './spec';
 
 describe('sanitizeFileName', () => {
 	it.each([
@@ -36,15 +36,33 @@ describe('sanitizeFileName', () => {
 	});
 });
 
-describe('imageFileName', () => {
+const spec: ChartSpec = {
+	spec_version: SPEC_VERSION,
+	kind: 'bar',
+	encodings: [
+		{ channel: 'x', field: 0, measure: 'nominal' },
+		{ channel: 'y', field: 1, measure: 'quantitative', aggregate: 'sum' }
+	],
+	data: {
+		fields: ['product', 'units/day'],
+		columns: [
+			['a', null],
+			[1.5, 2]
+		]
+	}
+};
+
+describe('chartFileName', () => {
 	it('joins the kind and the field names', () => {
-		const spec: ChartSpec = {
-			spec_version: SPEC_VERSION,
-			kind: 'bar',
-			encodings: [],
-			data: { fields: ['product', 'units/day'], columns: [[], []] }
-		};
-		expect(imageFileName(spec)).toBe('bar_product_units_day.png');
+		expect(chartFileName(spec, 'png')).toBe('bar_product_units_day.png');
+	});
+});
+
+describe('specJson', () => {
+	it('round-trips to a valid spec', () => {
+		const parsed: unknown = JSON.parse(specJson(spec));
+		expect(parsed).toEqual(spec);
+		expect(isValidSpec(parsed)).toBe(true);
 	});
 });
 
