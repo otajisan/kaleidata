@@ -4,6 +4,7 @@
  * cards that are off screen can be saved too.
  */
 
+import { breathe } from '../breathe';
 import { dataUrlToBlob } from '../export';
 import type { ChartSpec } from '../spec';
 import { toOption, type ChartOption } from './adapter';
@@ -104,6 +105,11 @@ export async function renderSvg(
 	}
 }
 
+/**
+ * Draws `spec` as a PNG. Each step is long for a chart with many points, so
+ * the page gets control back in between. Not `canvas.toBlob`: browsers may
+ * encode in idle time, which a background tab hardly gets.
+ */
 async function renderPng(spec: ChartSpec, theme: ChartTheme, look: Look): Promise<Blob> {
 	const colors = withFirstColor(theme, look.color);
 	const { init } = await import('./echarts');
@@ -116,7 +122,10 @@ async function renderPng(spec: ChartSpec, theme: ChartTheme, look: Look): Promis
 	});
 	try {
 		chart.setOption(still(spec, colors, look));
-		return dataUrlToBlob(chart.getDataURL({ type: 'png', pixelRatio: PNG_PIXEL_RATIO }));
+		await breathe();
+		const canvas = chart.renderToCanvas({ pixelRatio: PNG_PIXEL_RATIO });
+		await breathe();
+		return dataUrlToBlob(canvas.toDataURL('image/png'));
 	} finally {
 		chart.dispose();
 	}
