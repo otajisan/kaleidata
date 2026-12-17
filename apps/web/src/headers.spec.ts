@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HEADER_RULES, PAGE_CSP, WORKER_CSP, headersFile, headersFor } from '../headers';
 
@@ -36,5 +38,22 @@ describe('headersFile', () => {
 		const paths = HEADER_RULES.map((rule) => rule.path);
 		expect(paths).toEqual([...paths].sort());
 		for (const line of headersFile().split('\n')) expect(line.length).toBeLessThan(2000);
+	});
+});
+
+describe('the self-hosting guide', () => {
+	const guide = readFileSync(
+		path.join(import.meta.dirname, '../../../docs/self-hosting.md'),
+		'utf8'
+	);
+
+	it.each(['nginx', 'caddyfile'])('sets every header in the %s example', (language) => {
+		const example = guide.split(`\`\`\`${language}\n`)[1]?.split('```')[0] ?? '';
+		for (const { path: rulePath, set } of HEADER_RULES) {
+			if (rulePath !== '/*') expect(example).toContain(rulePath.replace('*', ''));
+			for (const [name, value] of Object.entries(set)) {
+				expect(example).toContain(`${name} "${value}"`);
+			}
+		}
 	});
 });

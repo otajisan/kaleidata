@@ -1,6 +1,6 @@
-# 公式サイトの公開
+# 公式サイトの公開とリリース
 
-公式サイトは Cloudflare Workers の静的アセット配信で公開する（[ADR-0024](adr/0024-hosting-and-headers.md)）。設定は `apps/web/wrangler.jsonc`、手順は `.github/workflows/deploy.yml` にある。自分のサーバーに置く人は、この手順を使わなくてよい。
+公式サイトは Cloudflare Workers の静的アセット配信で公開する（[ADR-0024](adr/0024-hosting-and-headers.md)）。設定は `apps/web/wrangler.jsonc`、手順は `.github/workflows/deploy.yml` にある。自分のサーバーに置く人は、代わりに[セルフホストの手順](self-hosting.md)を見る。
 
 ## 最初の準備
 
@@ -35,3 +35,13 @@ pnpm build                  # 静的ファイルを作る
 pnpm test:e2e:cloudflare    # Cloudflare のローカル実装に e2e を流す。アカウントは要らない
 BASE_URL=https://… pnpm test:e2e   # 公開した URL に e2e を流す
 ```
+
+## リリースする
+
+1. 版を上げる PR を出す。`Cargo.toml` の `version`、`apps/web/package.json` の `version`、`Cargo.lock` をそろえ、`docs/self-hosting.md` の例の版も直す
+2. マージしたら、Actions の release ワークフローを `main` で手動実行し、すべての OS でビルドできることを確かめる（何も公開しない）
+3. `main` のコミットに `v<版>` のタグを付けて push する。公式サイトの公開、GitHub Release の下書き、GHCR への push が動く
+4. 下書きの添付ファイルを落とし、[チェックサムと来歴証明](self-hosting.md#ファイルを確かめる)を確かめてから公開する
+5. 初めてのリリースでは、GHCR のパッケージが公開になっているかを確かめる。非公開なら、パッケージの設定で公開に変える
+
+タグを push すると、イメージは下書きの確認を待たずに GHCR に入る。問題が見つかったら、タグを付け直さずに次の版を出す。
