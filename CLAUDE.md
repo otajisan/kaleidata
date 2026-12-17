@@ -69,7 +69,7 @@ kaleidata/
 ├─ crates/
 │  ├─ core/                # kaleidata-core: 読み込み・型推定・判定・集計・ChartSpec（I/O なし）
 │  ├─ wasm/                # kaleidata-wasm: wasm-bindgen のバインディング
-│  └─ cli/                 # kaleidata-cli: ネイティブ CLI（M5 で本格化）
+│  └─ cli/                 # kaleidata-cli: 単一バイナリ。Web アプリを配信する serve（ADR-0025）。データを扱うコマンドは M5
 ├─ apps/
 │  └─ web/                 # SvelteKit (adapter-static) + TypeScript
 │     ├─ src/lib/charts/   # ChartSpec → ECharts のアダプター、テーマ、編集、画像の描画
@@ -95,6 +95,7 @@ kaleidata/
 | WASM | `wasm-bindgen`、ターゲット `wasm32-unknown-unknown` | ビルドツール（wasm-pack か wasm-bindgen-cli）は M0 で決めて ADR に残す |
 | Worker | Web Worker ＋ Comlink | |
 | フロント | SvelteKit（adapter-static）、TypeScript（strict）、Vite | |
+| 配信サーバー | `axum`、`tokio`、`clap` | `kaleidata-cli` だけで使う。`build.rs` が `apps/web/build` を埋め込む（ADR-0025） |
 | 描画 | Apache ECharts | アダプター経由で使う。直接コアに依存させない |
 | zip | `fflate` | 同期の API だけを使う。非同期の API は blob の Worker を作り、CSP に止められる（ADR-0023） |
 | パッケージ管理 | pnpm（workspace） | Node は LTS |
@@ -127,6 +128,9 @@ pnpm test:e2e            # Playwright（chromium。build + preview に対して�
 BASE_URL=<url> pnpm test:e2e  # 起動済みのサーバーや公開した URL に同じ e2e を流す
 pnpm test:e2e:cloudflare # Cloudflare のローカル実装に e2e を流す（先に pnpm build が必要）
 pnpm build               # WASM を release ビルドしてから、静的ファイルを apps/web/build に出力
+
+# 単一バイナリ（先に pnpm build が必要。Web を変えたら両方をビルドし直す）
+cargo run --release -p kaleidata-cli -- serve
 ```
 
 PR を出す前に、Rust と Web の lint・テストがすべて通ることを確認する。
