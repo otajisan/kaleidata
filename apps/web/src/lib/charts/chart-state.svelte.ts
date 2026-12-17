@@ -35,7 +35,7 @@ export class ChartState {
 
 	/** The title given by a person, or the automatic one. */
 	get title(): string {
-		return this.look.title || this.automaticTitle;
+		return this.look.title.trim() || this.automaticTitle;
 	}
 
 	get automaticTitle(): string {

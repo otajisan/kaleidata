@@ -56,10 +56,11 @@ export function applyLook(option: ChartOption, look: Look, drawTitle = false): C
 		delete out.legend;
 		if (grid) out.grid = { ...grid, top: PLAIN_TOP };
 	}
-	if (!drawTitle || !look.title) return out;
+	const title = look.title.trim();
+	if (!drawTitle || !title) return out;
 
 	out.title = {
-		text: look.title,
+		text: title,
 		left: 'center',
 		top: 8,
 		textStyle: { fontSize: 18, width: 900, overflow: 'truncate' }

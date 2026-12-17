@@ -56,7 +56,7 @@ export function sanitizeFileName(name: string, fallback = 'chart'): string {
  */
 export function chartFileName(spec: ChartSpec, extension: string, title = ''): string {
 	const automatic = [spec.kind, ...spec.data.fields].join('_');
-	return `${sanitizeFileName(title || automatic)}.${extension}`;
+	return `${sanitizeFileName(title.trim() || automatic)}.${extension}`;
 }
 
 /**

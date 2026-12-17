@@ -26,6 +26,8 @@ describe('ChartState', () => {
 		expect(chart.spec.data.fields[0]).toBe('b');
 		expect(chart.title).toBe('t');
 		expect(chart.edited).toBe(true);
+		chart.changeLook({ title: ' ' });
+		expect(chart.title).toBe('ヒストグラム: b（件数）');
 		chart.reset();
 		expect(chart.spec).toBe(original);
 		expect(chart.binding).toEqual(bound(0));

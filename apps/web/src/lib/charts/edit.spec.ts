@@ -82,6 +82,10 @@ describe('applyLook', () => {
 			legend: { top: 36 }
 		});
 		expect(applyLook(option(pie), look, true)).toMatchObject({ series: [{ top: 36 }] });
+		const plain = applyLook(option(bars), { ...look, legend: false }, true);
+		expect(plain).toMatchObject({ grid: { top: 68 } });
+		const blank = { ...DEFAULT_LOOK, title: '  ' };
+		expect(applyLook(option(bars), blank, true).title).toBeUndefined();
 	});
 });
 

@@ -37,7 +37,12 @@
 	const first = $derived(chart.look.color % theme.palette.length);
 </script>
 
-<form class="editor" data-testid="chart-editor" onsubmit={(event) => event.preventDefault()}>
+<form
+	class="editor"
+	data-testid="chart-editor"
+	aria-busy={chart.busy}
+	onsubmit={(event) => event.preventDefault()}
+>
 	<fieldset>
 		<legend>データ</legend>
 		{#each COLUMN_FIELDS[kind] as field (field.channel)}
