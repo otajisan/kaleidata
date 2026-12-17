@@ -24,15 +24,33 @@
 	let saveFailed = $state(false);
 
 	// The spec passed isValidSpec, so these should not throw; if they do, only
-	// this card shows a failure.
-	const built = $derived.by((): { title: string; option: ChartOption | null; ok: boolean } => {
+	// this card shows a failure. The title is cheap and needed at once; the
+	// option walks the chart's data, so it is built only when the card is
+	// first drawn (a wide file gives hundreds of cards, #55).
+	const titled = $derived.by((): { title: string; ok: boolean } => {
 		try {
-			return { title: describe(spec), option: toOption(spec), ok: true };
+			return { title: describe(spec), ok: true };
 		} catch {
-			return { title: KIND_LABELS[spec.kind], option: null, ok: false };
+			return { title: KIND_LABELS[spec.kind], ok: false };
 		}
 	});
-	const title = $derived(built.title);
+	const title = $derived(titled.title);
+	let cached: { spec: ChartSpec; option: ChartOption | null; ok: boolean } | null = null;
+
+	/**
+	 * The ECharts option of the spec (`null` for a table), built once per spec.
+	 * A failure is remembered too, so that it is not retried on every redraw.
+	 */
+	function optionOf(spec: ChartSpec): { option: ChartOption | null; ok: boolean } {
+		if (cached?.spec !== spec) {
+			try {
+				cached = { spec, option: toOption(spec), ok: true };
+			} catch {
+				cached = { spec, option: null, ok: false };
+			}
+		}
+		return cached;
+	}
 
 	onMount(() => {
 		if (!card) return;
@@ -46,12 +64,19 @@
 		return () => observer.disconnect();
 	});
 
-	// Draw while visible; dispose on leaving or when the spec changes.
+	// Draw while visible; dispose on leaving or when the spec changes. The
+	// effect writes `failed` but never reads it, so a failure does not re-run it.
 	$effect(() => {
 		const host = canvasHost;
+		failed = !titled.ok;
+		if (!titled.ok || !visible || !host) return;
+		const built = optionOf(spec);
+		if (!built.ok) {
+			failed = true;
+			return;
+		}
 		const option = built.option;
-		failed = !built.ok;
-		if (!visible || !host || !option) return;
+		if (!option) return;
 		let disposed = false;
 		let dispose = () => {};
 		import('../charts/echarts')
