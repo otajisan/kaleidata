@@ -44,3 +44,4 @@ kaleidata の設計判断を記録する場所です。ライブラリの選定�
 | [0019](0019-themes.md) | テーマは 3 つの決まったものから選び、ChartSpec には色を入れない | Accepted |
 | [0020](0020-rebuild.md) | 列と集計方法を指定してグラフを作り直し、表は Worker のメモリに残す | Accepted |
 | [0021](0021-chart-edit.md) | 見た目の編集は ChartSpec の外に持ち、データの編集はコアで作り直す | Accepted |
+| [0022](0022-export-html.md) | HTML は ECharts 入りのビューアーと ChartSpec を 1 つのファイルにまとめ、CSP で通信を止める | Accepted |

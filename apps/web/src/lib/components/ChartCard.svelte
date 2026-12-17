@@ -132,9 +132,11 @@
 		};
 	});
 
-	type SaveFormat = ImageFormat | 'json';
+	type SaveFormat = ImageFormat | 'html' | 'json';
 
-	const formats = $derived<SaveFormat[]>(spec.kind === 'table' ? ['json'] : ['png', 'svg', 'json']);
+	const formats = $derived<SaveFormat[]>(
+		spec.kind === 'table' ? ['html', 'json'] : ['png', 'svg', 'html', 'json']
+	);
 
 	async function save(format: SaveFormat) {
 		if (saving) return;
@@ -148,6 +150,10 @@
 			let blob: Blob;
 			if (format === 'json') {
 				blob = new Blob([specJson(target)], { type: 'application/json' });
+			} else if (format === 'html') {
+				const { chartsHtml } = await import('../html');
+				const html = chartsHtml({ theme: savedTheme, charts: [{ spec: target, look }] }, title);
+				blob = new Blob([html], { type: 'text/html' });
 			} else {
 				const { renderImage } = await import('../charts/render');
 				blob = await renderImage(target, format, savedTheme, look);

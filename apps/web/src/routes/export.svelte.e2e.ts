@@ -58,10 +58,10 @@ test('only one save menu is open at a time', async ({ page }) => {
 	await expect(cards.nth(1).locator('details.save')).toHaveAttribute('open');
 });
 
-test('a table card saves JSON only', async ({ page }) => {
+test('a table card cannot be saved as an image', async ({ page }) => {
 	await load(page, 'csv/sales.csv');
 	const card = cardOf(page, 'table');
-	await expect(card.getByRole('button', { includeHidden: true })).toHaveCount(1);
+	await expect(card.getByRole('button', { includeHidden: true })).toHaveText(['HTML', 'JSON']);
 	const json = await save(page, card, 'JSON');
 	expect(JSON.parse(json.bytes.toString())).toMatchObject({ kind: 'table' });
 });
