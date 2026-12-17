@@ -420,7 +420,7 @@ fn nothing_is_omitted_below_the_cap() {
 }
 
 #[test]
-fn omitted_counts_stop_exactly_at_the_cap() {
+fn failing_bindings_beyond_the_cap_are_counted() {
     // 51 categorical columns of one value each: every bar candidate fails
     // (one category), so 50 are listed and one is counted.
     let header: Vec<String> = (0..51).map(|i| format!("c{i}")).collect();
@@ -433,7 +433,56 @@ fn omitted_counts_stop_exactly_at_the_cap() {
     );
     let candidates = BarRule.candidates(&table(&csv).schema);
     assert_eq!(candidates.bindings.len(), MAX_CANDIDATES_PER_KIND);
-    assert_eq!(candidates.omitted, 1);
+    assert_eq!((candidates.omitted, candidates.at_least), (1, false));
+}
+
+/// A table of `columns` text columns with the given values per row.
+fn text_columns(columns: usize, rows: &[&str]) -> Table {
+    let header: Vec<String> = (0..columns).map(|i| format!("c{i}")).collect();
+    let mut csv = header.join(",");
+    csv.push('\n');
+    for value in rows {
+        csv.push_str(&vec![*value; columns].join(","));
+        csv.push('\n');
+    }
+    table(&csv)
+}
+
+#[test]
+fn failing_bindings_never_crowd_out_a_passing_one() {
+    // More failing columns (one category each) than MAX_OMITTED_COUNT can
+    // count, then one column that passes: it is still found.
+    let failing = MAX_OMITTED_COUNT as usize + MAX_CANDIDATES_PER_KIND + 10;
+    let header: Vec<String> = (0..=failing).map(|i| format!("c{i}")).collect();
+    let row = |last: &str| {
+        let mut cells = vec!["a"; failing];
+        cells.push(last);
+        cells.join(",")
+    };
+    let csv = format!("{}\n{}\n{}\n", header.join(","), row("x"), row("y"));
+    let candidates = BarRule.candidates(&table(&csv).schema);
+    assert!(
+        candidates
+            .bindings
+            .contains(&binding(&[(Channel::X, failing)]))
+    );
+    assert_eq!(candidates.omitted, MAX_OMITTED_COUNT);
+    assert!(candidates.at_least);
+}
+
+#[test]
+fn listing_stops_when_its_work_is_used_up() {
+    // 2,000 categorical columns that pass, no numeric one: a bubble chart
+    // needs numbers, so nothing is walked at all.
+    let wide = text_columns(2_000, &["a", "b", "a"]);
+    let bubbles = BubbleRule { seed: 0 }.candidates(&wide.schema);
+    assert_eq!(bubbles, kaleidata_core::Candidates::default());
+    // A heatmap pairs them: about two million pairs, far beyond the work
+    // limit. Listing stops there and says the count is a lower bound.
+    let heatmaps = HeatmapRule.candidates(&wide.schema);
+    assert_eq!(heatmaps.bindings.len(), MAX_CANDIDATES_PER_KIND);
+    assert_eq!(heatmaps.omitted, MAX_OMITTED_COUNT);
+    assert!(heatmaps.at_least);
 }
 
 #[test]

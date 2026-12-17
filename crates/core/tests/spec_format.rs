@@ -371,6 +371,7 @@ impl ChartRule for TableRule {
         Candidates {
             bindings,
             omitted: 0,
+            at_least: false,
         }
     }
 

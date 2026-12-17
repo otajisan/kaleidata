@@ -15,7 +15,6 @@ pub use kinds::{
     PieRule, ScatterRule, SeriesBarRule, SeriesLineRule, TableRule, TreemapRule,
 };
 
-use crate::limits::MAX_OMITTED_COUNT;
 use crate::rank::rank;
 use crate::rule::{Binding, ChartRule, Unrepresentable};
 use crate::spec::{ChartKind, ChartSpec};
@@ -42,8 +41,8 @@ pub struct Omitted {
     pub kind: ChartKind,
     /// How many were left out, counted up to `MAX_OMITTED_COUNT` per rule.
     pub count: u64,
-    /// True if a rule stopped counting at `MAX_OMITTED_COUNT`, so that there
-    /// may be more than `count`.
+    /// True if a rule stopped counting early (`Candidates::at_least`), so that
+    /// there may be more than `count`.
     pub at_least: bool,
 }
 
@@ -100,7 +99,7 @@ pub fn evaluate(table: &Table, seed: u64) -> Evaluation {
     for rule in basic_rules(seed) {
         let candidates = rule.candidates(&table.schema);
         if candidates.omitted > 0 {
-            let at_least = candidates.omitted >= MAX_OMITTED_COUNT;
+            let at_least = candidates.at_least;
             match omitted.iter_mut().find(|o| o.kind == rule.kind()) {
                 Some(entry) => {
                     entry.count = entry.count.saturating_add(candidates.omitted);

@@ -92,18 +92,34 @@ describe('CoreClient', () => {
 		expect(result.status === 'ok' && result.droppedSpecs).toBe(1);
 	});
 
-	it('treats missing debug lists as empty', async () => {
+	it('treats missing debug lists as empty and drops malformed entries', async () => {
 		const result = ok([table]);
 		if (result.status !== 'ok') throw new Error('unreachable');
-		const partial = {
+		const missing = {
 			...result,
 			analysis: { ...result.analysis, rejected: undefined, omitted: 'x' }
+		} as unknown as AnalyzeResult;
+		const { client: first } = clientWith(fakeConnection(missing).connection);
+		const empty = await first.analyze(new ArrayBuffer(1));
+		expect(empty.status === 'ok' && empty.analysis).toMatchObject({ rejected: [], omitted: [] });
+
+		const good = {
+			rejected: { kind: 'bar', binding: { channels: { x: 0 } }, reason: { reason: 'x' } },
+			omitted: { kind: 'scatter', count: 3, at_least: false }
+		};
+		const partial = {
+			...result,
+			analysis: {
+				...result.analysis,
+				rejected: [null, good.rejected, { kind: 'bar', binding: { channels: { x: 'a' } } }],
+				omitted: [null, { kind: 'nope', count: 1, at_least: false }, good.omitted]
+			}
 		} as unknown as AnalyzeResult;
 		const { client } = clientWith(fakeConnection(partial).connection);
 		const analyzed = await client.analyze(new ArrayBuffer(1));
 		expect(analyzed.status === 'ok' && analyzed.analysis).toMatchObject({
-			rejected: [],
-			omitted: []
+			rejected: [good.rejected],
+			omitted: [good.omitted]
 		});
 	});
 

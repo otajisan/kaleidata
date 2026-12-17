@@ -168,6 +168,32 @@ export const BOXPLOT_STATISTICS = [
 	'outlier'
 ] as const satisfies readonly Aggregate[];
 
+/** Checks an entry of the rejected list from the worker (index-only data). */
+export function isRejected(value: unknown): value is Rejected {
+	return (
+		isRecord(value) &&
+		isOneOf(CHART_KINDS, value.kind) &&
+		isRecord(value.binding) &&
+		isRecord(value.binding.channels) &&
+		Object.entries(value.binding.channels).every(
+			([channel, column]) => isOneOf(CHANNELS, channel) && Number.isInteger(column)
+		) &&
+		isRecord(value.reason) &&
+		typeof value.reason.reason === 'string'
+	);
+}
+
+/** Checks an entry of the omitted counts from the worker (ADR-0016). */
+export function isOmitted(value: unknown): value is Omitted {
+	return (
+		isRecord(value) &&
+		isOneOf(CHART_KINDS, value.kind) &&
+		Number.isSafeInteger(value.count) &&
+		(value.count as number) >= 0 &&
+		typeof value.at_least === 'boolean'
+	);
+}
+
 /**
  * Checks that a value received from the worker is a ChartSpec this UI can
  * draw: the version, the kind, every encoding pointing at a field, every

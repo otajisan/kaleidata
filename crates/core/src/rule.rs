@@ -26,8 +26,12 @@ pub struct Candidates {
     /// `MAX_CANDIDATES_PER_KIND` passing and as many failing ones.
     pub bindings: Vec<Binding>,
     /// Bindings left out by that cap and never built, counted up to
-    /// `MAX_OMITTED_COUNT` (so a count at the limit means "at least").
+    /// `MAX_OMITTED_COUNT`.
     pub omitted: u64,
+    /// True if listing stopped early (the count reached `MAX_OMITTED_COUNT`
+    /// or the work reached `MAX_LISTING_STEPS`), so that more bindings may
+    /// have been left out than `omitted` says.
+    pub at_least: bool,
 }
 
 /// Why a candidate could not be turned into a chart.

@@ -1,7 +1,7 @@
 //! Declarative conditions of a chart rule, and the generic code that turns
 //! them into candidates and checks.
 
-use crate::limits::{MAX_CANDIDATES_PER_KIND, MAX_OMITTED_COUNT};
+use crate::limits::{MAX_CANDIDATES_PER_KIND, MAX_LISTING_STEPS, MAX_OMITTED_COUNT};
 use crate::rule::{Binding, Candidates, Unrepresentable};
 use crate::schema::{ColumnProfile, MeasureType, Schema};
 use crate::spec::Channel;
@@ -54,22 +54,44 @@ impl Conditions {
     /// the reason, but it is not extended further and it does not use up the
     /// room for bindings that pass. With too few rows, the empty binding alone
     /// is listed for the same reason. Passing and failing bindings are each
-    /// capped at `MAX_CANDIDATES_PER_KIND`; passing ones come first. The ones
-    /// beyond the caps are counted, up to `MAX_OMITTED_COUNT` (ADR-0016).
+    /// capped at `MAX_CANDIDATES_PER_KIND`; passing ones come first.
+    ///
+    /// The ones beyond the caps are counted, up to `MAX_OMITTED_COUNT`
+    /// (ADR-0016). Listing goes on until the passing bindings are full and the
+    /// count is full too (so that failing bindings never crowd out passing
+    /// ones), or until `MAX_LISTING_STEPS` column checks.
     pub fn candidates(&self, schema: &Schema) -> Candidates {
         if schema.row_count < self.min_rows {
             return Candidates {
                 bindings: vec![Binding::default()],
                 omitted: 0,
+                at_least: false,
             };
         }
-        let mut found = Found::default();
+        // A required channel that no column can fill ends every binding
+        // before it, so do not walk the channels after it.
+        let depth = self
+            .channels
+            .iter()
+            .position(|condition| {
+                !condition.optional
+                    && !schema
+                        .columns
+                        .iter()
+                        .any(|profile| condition.measures.contains(&profile.measure))
+            })
+            .unwrap_or(self.channels.len());
+        let mut found = Found {
+            reachable: depth,
+            ..Found::default()
+        };
         let mut current = Binding::default();
         self.extend(schema, 0, &mut current, &mut found);
         found.passing.extend(found.failing);
         Candidates {
             bindings: found.passing,
             omitted: found.omitted,
+            at_least: found.stopped || found.omitted >= MAX_OMITTED_COUNT,
         }
     }
 
@@ -79,16 +101,19 @@ impl Conditions {
                 if found.passing.len() < MAX_CANDIDATES_PER_KIND {
                     found.passing.push(current.clone());
                 } else {
-                    found.omitted += 1;
+                    found.omit();
                 }
             }
             return;
         };
+        if depth >= found.reachable {
+            return;
+        }
         for (index, profile) in schema.columns.iter().enumerate() {
-            // Past the cap, only the count goes on; stop once it is full too.
-            if found.omitted >= MAX_OMITTED_COUNT {
+            if found.done() {
                 return;
             }
+            found.steps += 1;
             if !condition.measures.contains(&profile.measure)
                 || current.channels.values().any(|&used| used == index)
             {
@@ -110,11 +135,11 @@ impl Conditions {
             } else if found.failing.len() < MAX_CANDIDATES_PER_KIND {
                 found.failing.push(current.clone());
             } else {
-                found.omitted += 1;
+                found.omit();
             }
             current.channels.remove(&condition.channel);
         }
-        if condition.optional && found.omitted < MAX_OMITTED_COUNT {
+        if condition.optional && !found.done() {
             self.extend(schema, depth + 1, current, found);
         }
     }
@@ -151,8 +176,35 @@ impl Conditions {
 struct Found {
     passing: Vec<Binding>,
     failing: Vec<Binding>,
-    /// Bindings beyond the caps, never built.
+    /// Bindings beyond the caps, never built; at most `MAX_OMITTED_COUNT`.
     omitted: u64,
+    /// Column checks so far.
+    steps: u64,
+    /// True once listing stopped before walking every combination.
+    stopped: bool,
+    /// Depth of the first required channel that no column can fill (the
+    /// number of channels if there is none).
+    reachable: usize,
+}
+
+impl Found {
+    /// Counts a binding left out by the caps.
+    fn omit(&mut self) {
+        if self.omitted < MAX_OMITTED_COUNT {
+            self.omitted += 1;
+        }
+    }
+
+    /// True if listing should stop: the passing bindings and the count are
+    /// both full, or the work is used up. Marks the listing as stopped early.
+    fn done(&mut self) -> bool {
+        let counted =
+            self.passing.len() >= MAX_CANDIDATES_PER_KIND && self.omitted >= MAX_OMITTED_COUNT;
+        if counted || self.steps >= MAX_LISTING_STEPS {
+            self.stopped = true;
+        }
+        self.stopped
+    }
 }
 
 fn check_channel(

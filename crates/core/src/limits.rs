@@ -64,6 +64,11 @@ pub const MAX_TABLE_COLUMNS: usize = 100;
 /// as "at least".
 pub const MAX_OMITTED_COUNT: u64 = 10_000;
 
+/// Most column checks per rule while listing candidates (ADR-0016). Wide
+/// data has many combinations even when few of them pass; listing stops
+/// here, and the omitted count is then shown as "at least".
+pub const MAX_LISTING_STEPS: u64 = 1_000_000;
+
 /// Most candidates listed per kind of chart (and, separately, most rejected
 /// ones). Wide data has many column combinations; each candidate scans every
 /// row when built, and beyond this the gallery would be unusable anyway.
