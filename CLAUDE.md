@@ -71,7 +71,10 @@ kaleidata/
 │  └─ cli/                 # kaleidata-cli: ネイティブ CLI（M5 で本格化）
 ├─ apps/
 │  └─ web/                 # SvelteKit (adapter-static) + TypeScript
+│     ├─ src/lib/charts/   # ChartSpec → ECharts のアダプター、テーマ、編集、画像の描画
 │     ├─ src/lib/worker/   # Web Worker（Comlink）と、そこで動かすコアの API
+│     ├─ src/viewer/       # 書き出した HTML の中で動くビューアー（ADR-0022）
+│     ├─ viewer-plugin.ts  # ビューアーを 1 つのスクリプトにして virtual:viewer で渡す Vite プラグイン
 │     └─ generated/wasm/   # pnpm build:wasm の出力（git 管理外。#wasm で import）
 ├─ scripts/                # build-wasm.sh など
 ├─ fixtures/               # テスト用サンプルデータ（M1 で作る。業務データ・個人情報は入れない。合成データのみ）
@@ -90,6 +93,7 @@ kaleidata/
 | Worker | Web Worker ＋ Comlink | |
 | フロント | SvelteKit（adapter-static）、TypeScript（strict）、Vite | |
 | 描画 | Apache ECharts | アダプター経由で使う。直接コアに依存させない |
+| zip | `fflate` | 同期の API だけを使う。非同期の API は blob の Worker を作り、CSP に止められる（ADR-0023） |
 | パッケージ管理 | pnpm（workspace） | Node は LTS |
 | テスト | `cargo test`、`proptest`、Vitest、Playwright | |
 | CI | GitHub Actions | |
@@ -137,6 +141,7 @@ CI（`.github/workflows/ci.yml`）は、`wasm` ジョブでバインディング
 - `strict: true`。`any` を使わない（やむを得ない場合は理由をコメントに書く）。
 - 重い処理は必ず Worker 側に置く。UI 側でデータ全体をループしない。
 - ギャラリーのカードは画面に入ったときだけ描画する（IntersectionObserver）。
+- 遅延読み込みするモジュールは、`+page.svelte` の `onMount` で先に読み込む。ファイルを読んだあとに通信しないため。
 
 ### テスト
 - 成立条件の判定には、境界値・欠損・1 列だけ・全列が文字列・空ファイル・巨大なカーディナリティのテストを書く。

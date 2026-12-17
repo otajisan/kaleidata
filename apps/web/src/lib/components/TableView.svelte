@@ -15,34 +15,44 @@
 	const rows = $derived(Math.min(total, maxRows));
 </script>
 
-<div class="scroll">
-	<table>
-		<thead>
-			<tr>
-				{#each spec.data.fields as name, i (i)}
-					<th scope="col">{name}</th>
-				{/each}
-			</tr>
-		</thead>
-		<tbody>
-			{#each { length: rows }, row (row)}
+<div class="table">
+	<div class="scroll">
+		<table>
+			<thead>
 				<tr>
-					{#each spec.data.columns as column, i (i)}
-						<td>{label(column[row] ?? null)}</td>
+					{#each spec.data.fields as name, i (i)}
+						<th scope="col">{name}</th>
 					{/each}
 				</tr>
-			{/each}
-		</tbody>
-	</table>
+			</thead>
+			<tbody>
+				{#each { length: rows }, row (row)}
+					<tr>
+						{#each spec.data.columns as column, i (i)}
+							<td>{label(column[row] ?? null)}</td>
+						{/each}
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
+	{#if total > rows}
+		<p class="note">先頭 {rows.toLocaleString('ja-JP')} 行を表示しています。</p>
+	{/if}
 </div>
-{#if total > rows}
-	<p class="note">先頭 {rows.toLocaleString('ja-JP')} 行を表示しています。</p>
-{/if}
 
 <style>
+	/* The note stays inside the card, below the rows that scroll. */
+	.table {
+		display: flex;
+		flex-direction: column;
+		height: 100%;
+	}
+
 	.scroll {
 		overflow: auto;
-		height: 100%;
+		flex: 1;
+		min-height: 0;
 	}
 
 	table {
