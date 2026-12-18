@@ -28,9 +28,12 @@
 	let load = $state.raw<LoadState>({ status: 'idle' });
 
 	let theme = $state<ThemeName>('light');
+	// False until the OS setting is read, so that the page never says light
+	// for a moment on a dark OS (theme.css follows the OS until then).
+	let themeKnown = $state(false);
 
 	$effect(() => {
-		document.documentElement.dataset.theme = theme;
+		if (themeKnown) document.documentElement.dataset.theme = theme;
 	});
 
 	const client = new CoreClient();
@@ -54,6 +57,7 @@
 		// Set here, not when the state is made, so that the prerendered page and
 		// the hydrated one agree. Until then, theme.css follows the OS too.
 		if (matchMedia('(prefers-color-scheme: dark)').matches) theme = 'dark';
+		themeKnown = true;
 		// Start the worker and load everything that is imported lazily now, so
 		// that no request is made once a file is loaded.
 		void showVersion();
