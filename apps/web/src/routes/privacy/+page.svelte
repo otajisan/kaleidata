@@ -1,15 +1,18 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { APP_NAME } from '#lib';
+	import AppHeader from '../../lib/components/AppHeader.svelte';
 </script>
 
 <svelte:head>
 	<title>プライバシーポリシー - {APP_NAME}</title>
 </svelte:head>
 
+<AppHeader />
+
 <main>
 	<h1>プライバシーポリシー</h1>
-	<p>最終更新日: 2026 年 12 月 17 日</p>
+	<p class="updated">最終更新日: 2026 年 12 月 17 日</p>
 
 	<h2>読み込んだデータ</h2>
 	<p>
@@ -58,6 +61,29 @@
 <style>
 	main {
 		max-width: 44rem;
-		line-height: 1.8;
+		margin: 0 auto;
+		padding: 3rem clamp(1rem, 4vw, 2.5rem) 4rem;
+		line-height: 1.9;
+	}
+
+	h1 {
+		margin: 0 0 0.25rem;
+		font-size: 2rem;
+		font-weight: 800;
+	}
+
+	.updated {
+		margin-top: 0;
+		color: var(--muted);
+		font-size: 0.875rem;
+	}
+
+	h2 {
+		margin: 2.5rem 0 0.5rem;
+		font-size: 1.125rem;
+	}
+
+	li {
+		margin-bottom: 0.5rem;
 	}
 </style>

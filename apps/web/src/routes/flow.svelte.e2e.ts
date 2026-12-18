@@ -30,7 +30,7 @@ test('from a file to edited charts in a zip, sending nothing', async ({ page }) 
 		.getByTestId('file-input')
 		.setInputFiles({ name: 'regions.csv', mimeType: 'text/csv', buffer: regionsCsv() });
 	await expect(page.getByTestId('load-summary')).toContainText('120 行');
-	await page.getByLabel('テーマ').selectOption('dark');
+	await page.getByRole('radio', { name: 'ダーク' }).check();
 
 	// The note about the rows left out is inside the table's card.
 	const table = page.locator('[data-testid="chart-card"][data-kind="table"]').first();
