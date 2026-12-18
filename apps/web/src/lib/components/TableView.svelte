@@ -53,6 +53,8 @@
 		overflow: auto;
 		flex: 1;
 		min-height: 0;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-m);
 	}
 
 	table {
@@ -63,7 +65,7 @@
 	th,
 	td {
 		border-bottom: 1px solid var(--border);
-		padding: 0.25rem 0.5rem;
+		padding: 0.375rem 0.75rem;
 		text-align: left;
 		white-space: nowrap;
 	}
@@ -71,7 +73,18 @@
 	th {
 		position: sticky;
 		top: 0;
-		background: var(--page);
+		background: var(--surface-2);
+		color: var(--muted);
+		font-size: 0.75rem;
+		font-weight: 600;
+	}
+
+	tbody tr:last-child td {
+		border-bottom: 0;
+	}
+
+	tbody tr:hover td {
+		background: var(--accent-soft);
 	}
 
 	.note {
