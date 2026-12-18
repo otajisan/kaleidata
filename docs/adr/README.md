@@ -48,3 +48,4 @@ kaleidata の設計判断を記録する場所です。ライブラリの選定�
 | [0023](0023-bulk-export.md) | 一括の書き出しは UI スレッドで 1 件ずつ描き、fflate で zip にまとめる | Accepted |
 | [0024](0024-hosting-and-headers.md) | 公式サイトは Cloudflare で公開し、HTTP ヘッダーは 1 か所の定義から作る | Accepted |
 | [0025](0025-serve.md) | 単一バイナリは axum で配信し、Web アプリをビルド時に埋め込む | Accepted |
+| [0026](0026-ui-design-and-initial-theme.md) | 画面はデザイントークンと OS のフォントで作り、最初のテーマは OS の設定に合わせる | Accepted |
