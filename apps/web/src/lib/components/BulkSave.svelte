@@ -5,13 +5,17 @@
 	import type { ChartState } from '../charts/chart-state.svelte';
 	import type { ChartTheme } from '../charts/themes';
 	import { downloadBlob } from '../export';
+	import Icon from './Icon.svelte';
 
 	interface Props {
+		/** The charts on screen; when none is chosen, all of these are saved. */
 		charts: ChartState[];
+		/** True if the gallery shows only one kind. */
+		filtered?: boolean;
 		theme: ChartTheme;
 	}
 
-	let { charts, theme }: Props = $props();
+	let { charts, filtered = false, theme }: Props = $props();
 
 	const FORMATS: { value: BulkFormat; label: string }[] = [
 		{ value: 'png', label: 'PNG（zip）' },
@@ -72,16 +76,18 @@
 </script>
 
 <div class="bulk" role="group" aria-label="まとめて保存" data-testid="bulk-save">
-	<span data-testid="bulk-count">
+	<span class="count" data-testid="bulk-count">
 		{#if selected.length > 0}
 			{selected.length} 件を選択中
 		{:else}
-			全 {charts.length} 件（カードの「選ぶ」で絞れます）
+			{filtered ? '表示中の' : '全'}
+			{charts.length} 件<span class="hint">（カードのチェックで絞れます）</span>
 		{/if}
 	</span>
 	{#if selected.length > 0}
 		<button
 			type="button"
+			class="ghost"
 			onclick={() => {
 				for (const chart of selected) chart.selected = false;
 			}}
@@ -89,22 +95,26 @@
 			選択を解除
 		</button>
 	{/if}
-	<label>
-		形式
+	<span class="spacer"></span>
+	<span role="status" class="message" data-testid="bulk-message">{message}</span>
+	{#if running}
+		<progress value={done} max={running.total} aria-label="保存の進み具合"></progress>
+		<span class="progress">{done} / {running.total}</span>
+		<button type="button" onclick={() => running?.stop.abort()}>中止</button>
+	{/if}
+	<label class="format">
+		<span>形式</span>
 		<select bind:value={format} disabled={running !== null}>
 			{#each FORMATS as { value, label } (value)}
 				<option {value}>{label}</option>
 			{/each}
 		</select>
 	</label>
-	{#if running}
-		<progress value={done} max={running.total} aria-label="保存の進み具合"></progress>
-		<span>{done} / {running.total}</span>
-		<button type="button" onclick={() => running?.stop.abort()}>中止</button>
-	{:else}
-		<button type="button" onclick={save}>まとめて保存</button>
+	{#if !running}
+		<button type="button" class="primary" onclick={save}>
+			<Icon name="download" />まとめて保存
+		</button>
 	{/if}
-	<span role="status" data-testid="bulk-message">{message}</span>
 </div>
 
 <style>
@@ -113,7 +123,42 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.5rem 0.75rem;
-		margin-bottom: 1rem;
+		padding: 0.625rem 0.75rem 0.625rem 1rem;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-m);
+		background: var(--surface);
+		box-shadow: var(--shadow-1);
 		font-size: 0.875rem;
+	}
+
+	.count {
+		font-weight: 600;
+	}
+
+	.hint {
+		color: var(--muted);
+		font-weight: 400;
+	}
+
+	.spacer {
+		flex: 1;
+	}
+
+	.message,
+	.progress {
+		color: var(--muted);
+		font-size: 0.8125rem;
+	}
+
+	.format {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		color: var(--muted);
+	}
+
+	progress {
+		width: 8rem;
+		height: 0.375rem;
 	}
 </style>

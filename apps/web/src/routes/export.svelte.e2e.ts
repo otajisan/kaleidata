@@ -108,7 +108,10 @@ test('the chosen theme is used on the page and in the saved file, not in the JSO
 	await expect(card).toHaveAttribute('data-drawn', 'true');
 	expect(await corner()).toEqual([255, 255, 255, 255]);
 
-	await page.getByLabel('テーマ').selectOption({ label: 'ダーク' });
+	await page
+		.getByRole('radiogroup', { name: 'テーマ' })
+		.getByRole('radio', { name: 'ダーク' })
+		.check();
 	await expect.poll(corner).toEqual([25, 25, 25, 255]);
 	await expect(card).toHaveCSS('background-color', 'rgb(25, 25, 25)');
 	expect((await save(page, card, 'SVG')).bytes.toString()).toContain('fill="#191919"');
@@ -116,5 +119,5 @@ test('the chosen theme is used on the page and in the saved file, not in the JSO
 
 	// The choice is not stored.
 	await page.reload();
-	await expect(page.getByLabel('テーマ')).toHaveValue('light');
+	await expect(page.getByRole('radio', { name: 'ライト' })).toBeChecked();
 });

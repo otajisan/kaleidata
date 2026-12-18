@@ -8,10 +8,13 @@
 	import type { ChartState, Rebuild } from '../charts/chart-state.svelte';
 	import { applyLook, DEFAULT_LOOK, withFirstColor } from '../charts/edit';
 	import { echartsTheme, THEMES, type ChartTheme } from '../charts/themes';
+	import { KIND_LABELS } from '../charts/adapter';
+	import { KIND_TONES } from '../charts/tones';
 	import type { ImageFormat } from '../charts/render';
 	import { chartFileName, downloadBlob, specJson } from '../export';
 	import type { ChartSpec, Schema } from '../spec';
 	import ChartEditor from './ChartEditor.svelte';
+	import Icon from './Icon.svelte';
 	import TableView from './TableView.svelte';
 
 	interface Props {
@@ -170,44 +173,54 @@
 
 <article
 	class="card"
+	class:selected={chart.selected}
+	class:editing
 	bind:this={card}
 	data-testid="chart-card"
 	data-kind={spec.kind}
 	data-drawn={drawn}
 >
 	<header>
-		<h3>{title}</h3>
-		<label class="select">
-			<input type="checkbox" bind:checked={chart.selected} aria-label="{title} を選ぶ" />
-			選ぶ
-		</label>
-		{#if spec.kind !== 'table'}
-			<button
-				type="button"
-				class="edit"
-				aria-expanded={editing}
-				aria-label="{title} を編集"
-				onclick={() => (editing = !editing)}
-			>
-				編集
-			</button>
-		{/if}
-		<!-- The shared name lets only one menu in the gallery be open at a time. -->
-		<details class="save" name="save" bind:this={menu}>
-			<summary aria-label="{title} を保存">保存</summary>
-			<div class="formats">
-				{#each formats as format (format)}
+		<div class="top">
+			<span class="kind tone-{KIND_TONES[spec.kind]}">
+				<span class="dot"></span>{KIND_LABELS[spec.kind]}
+			</span>
+			<div class="actions">
+				<label class="select" title="選ぶ">
+					<input type="checkbox" bind:checked={chart.selected} aria-label="{title} を選ぶ" />
+				</label>
+				{#if spec.kind !== 'table'}
 					<button
 						type="button"
-						disabled={saving}
-						onclick={() => save(format)}
-						aria-label="{title} を {format.toUpperCase()} で保存"
+						class="icon ghost edit"
+						title="編集"
+						aria-expanded={editing}
+						aria-label="{title} を編集"
+						onclick={() => (editing = !editing)}
 					>
-						{format.toUpperCase()}
+						<Icon name="edit" />
 					</button>
-				{/each}
+				{/if}
+				<!-- The shared name lets only one menu in the gallery be open at a time. -->
+				<details class="save" name="save" bind:this={menu}>
+					<summary aria-label="{title} を保存" title="保存"><Icon name="download" /></summary>
+					<div class="formats">
+						{#each formats as format (format)}
+							<button
+								type="button"
+								class="ghost"
+								disabled={saving}
+								onclick={() => save(format)}
+								aria-label="{title} を {format.toUpperCase()} で保存"
+							>
+								{format.toUpperCase()}
+							</button>
+						{/each}
+					</div>
+				</details>
 			</div>
-		</details>
+		</div>
+		<h3>{title}</h3>
 	</header>
 	{#if saveFailed}
 		<p class="note" role="alert">ファイルを作れませんでした。</p>
@@ -227,7 +240,7 @@
 				aria-label={title}
 			></div>
 			{#if failed}
-				<p>グラフを描画できませんでした。</p>
+				<p class="failed">グラフを描画できませんでした。</p>
 			{/if}
 		{/if}
 	</div>
@@ -238,63 +251,160 @@
 
 <style>
 	.card {
-		border: 1px solid var(--border);
-		border-radius: 8px;
-		background: var(--surface);
-		padding: 0.75rem;
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
+		padding: 0.875rem 1rem 1rem;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-l);
+		background: var(--surface);
+		box-shadow: var(--shadow-1);
+		transition:
+			box-shadow 0.2s,
+			border-color 0.2s,
+			transform 0.2s;
+	}
+
+	.card:hover {
+		box-shadow: var(--shadow-2);
+		transform: translateY(-2px);
+	}
+
+	/* An open form or menu must not move under the pointer. */
+	.card.editing,
+	.card:has(details[open]) {
+		transform: none;
+	}
+
+	.card.selected {
+		border-color: var(--accent);
+		box-shadow:
+			0 0 0 3px var(--glow),
+			var(--shadow-1);
 	}
 
 	header {
-		display: flex;
-		gap: 0.5rem;
-		align-items: flex-start;
-		justify-content: space-between;
 		margin-bottom: 0.5rem;
+	}
+
+	.top {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		min-height: 2rem;
+	}
+
+	.kind {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.375rem;
+		padding: 0.125rem 0.625rem 0.125rem 0.5rem;
+		border-radius: 999px;
+		background: var(--surface-2);
+		color: var(--muted);
+		font-size: 0.75rem;
+		font-weight: 600;
+	}
+
+	.dot {
+		width: 0.5rem;
+		height: 0.5rem;
+		border-radius: 50%;
+		background: var(--tone);
+	}
+
+	.actions {
+		display: flex;
+		align-items: center;
+		gap: 0.125rem;
+		color: var(--muted);
+	}
+
+	.select {
+		display: grid;
+		place-items: center;
+		width: 2rem;
+		height: 2rem;
+		border-radius: var(--radius-s);
+		cursor: pointer;
+	}
+
+	.select:hover,
+	summary:hover {
+		background: var(--surface-2);
+	}
+
+	.edit[aria-expanded='true'] {
+		background: var(--accent-soft);
+		color: var(--accent);
+	}
+
+	.save {
+		position: relative;
+	}
+
+	summary {
+		display: grid;
+		place-items: center;
+		width: 2rem;
+		height: 2rem;
+		border-radius: var(--radius-s);
+		list-style: none;
+	}
+
+	summary::-webkit-details-marker {
+		display: none;
+	}
+
+	.save[open] summary {
+		background: var(--accent-soft);
+		color: var(--accent);
+	}
+
+	.formats {
+		position: absolute;
+		top: calc(100% + 0.375rem);
+		right: 0;
+		z-index: 2;
+		display: flex;
+		flex-direction: column;
+		min-width: 7.5rem;
+		padding: 0.375rem;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-m);
+		background: var(--surface);
+		box-shadow: var(--shadow-2);
+		animation: pop 0.15s ease-out;
+	}
+
+	.formats button {
+		justify-content: flex-start;
+		min-height: 2rem;
+		font-family: var(--mono);
+		font-size: 0.8125rem;
+		color: var(--text);
+	}
+
+	@keyframes pop {
+		from {
+			opacity: 0;
+			transform: translateY(-4px);
+		}
+	}
+
+	h3 {
+		margin: 0.5rem 0 0;
+		font-size: 0.9375rem;
+		font-weight: 650;
+		line-height: 1.45;
+		overflow-wrap: anywhere;
 	}
 
 	.note {
 		margin: 0 0 0.25rem;
 		color: var(--danger);
 		font-size: 0.75rem;
-	}
-
-	.select,
-	.edit {
-		flex: none;
-		font-size: 0.8125rem;
-	}
-
-	.save {
-		position: relative;
-		flex: none;
-		font-size: 0.8125rem;
-	}
-
-	summary {
-		cursor: pointer;
-	}
-
-	.formats {
-		position: absolute;
-		right: 0;
-		z-index: 1;
-		display: flex;
-		gap: 0.25rem;
-		padding: 0.375rem;
-		border: 1px solid var(--border);
-		border-radius: 6px;
-		background: var(--surface);
-	}
-
-	h3 {
-		margin: 0;
-		font-size: 0.9375rem;
-		flex: 1;
-		min-width: 0;
-		overflow-wrap: anywhere;
 	}
 
 	.body {
@@ -309,5 +419,16 @@
 
 	.hidden {
 		display: none;
+	}
+
+	.failed {
+		display: grid;
+		place-items: center;
+		height: 100%;
+		margin: 0;
+		border-radius: var(--radius-m);
+		background: var(--surface-2);
+		color: var(--muted);
+		font-size: 0.875rem;
 	}
 </style>

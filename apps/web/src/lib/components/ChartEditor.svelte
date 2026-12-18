@@ -156,22 +156,42 @@
 		{/if}
 	</fieldset>
 
-	<p class="note">JSON で保存すると、データの編集だけが入り、見た目の編集は入りません。</p>
-	<button type="button" disabled={!chart.edited} onclick={() => chart.reset()}>元に戻す</button>
+	<div class="foot">
+		<p class="note">JSON で保存すると、データの編集だけが入り、見た目の編集は入りません。</p>
+		<button type="button" disabled={!chart.edited} onclick={() => chart.reset()}>元に戻す</button>
+	</div>
 </form>
 
 <style>
 	.editor {
-		margin-top: 0.75rem;
+		margin-top: 0.875rem;
+		padding-top: 0.875rem;
+		border-top: 1px solid var(--border);
 		font-size: 0.8125rem;
+		animation: open 0.2s ease-out;
+	}
+
+	@keyframes open {
+		from {
+			opacity: 0;
+			transform: translateY(-4px);
+		}
 	}
 
 	fieldset {
-		margin: 0 0 0.5rem;
-		padding: 0.5rem;
-		border: 1px solid var(--border);
-		border-radius: 6px;
+		margin: 0 0 0.875rem;
+		padding: 0;
+		border: 0;
 		min-width: 0;
+	}
+
+	legend {
+		margin-bottom: 0.5rem;
+		padding: 0;
+		color: var(--muted);
+		font-size: 0.6875rem;
+		font-weight: 700;
+		letter-spacing: 0.08em;
 	}
 
 	label {
@@ -179,7 +199,7 @@
 		grid-template-columns: 6rem minmax(0, 1fr);
 		align-items: center;
 		gap: 0.5rem;
-		margin-bottom: 0.375rem;
+		margin-bottom: 0.5rem;
 	}
 
 	label.inline {
@@ -190,14 +210,15 @@
 	input[type='text'] {
 		min-width: 0;
 		width: 100%;
-		box-sizing: border-box;
+		min-height: 2rem;
+		font-size: 0.8125rem;
 	}
 
 	.colors {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.375rem;
+		gap: 0.5rem;
 	}
 
 	.colors input {
@@ -207,11 +228,17 @@
 		margin: 0;
 		border: 2px solid var(--surface);
 		border-radius: 50%;
+		box-shadow: 0 0 0 1px var(--border);
 		cursor: pointer;
+		transition: transform 0.15s;
+	}
+
+	.colors input:hover {
+		transform: scale(1.12);
 	}
 
 	.colors input:checked {
-		outline: 2px solid var(--text);
+		box-shadow: 0 0 0 2px var(--text);
 	}
 
 	.colors input:focus-visible {
@@ -220,11 +247,22 @@
 
 	.problem {
 		margin: 0.25rem 0 0;
+		padding: 0.5rem 0.625rem;
+		border-radius: var(--radius-s);
+		background: var(--danger-soft);
 		color: var(--danger);
 	}
 
+	.foot {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+	}
+
 	.note {
-		margin: 0 0 0.5rem;
+		flex: 1;
+		margin: 0;
 		color: var(--muted);
+		font-size: 0.75rem;
 	}
 </style>

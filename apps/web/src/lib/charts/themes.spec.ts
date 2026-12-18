@@ -46,10 +46,26 @@ describe('themes', () => {
 
 	it('use the surface of the cards behind the charts', () => {
 		const css = readFileSync(new URL('../theme.css', import.meta.url), 'utf8');
-		const [light, dark] = [...css.matchAll(/--surface: (#[0-9a-f]{6});/g)].map((m) => m[1]);
+		// Light, dark, and dark again for the OS setting before data-theme is set (ADR-0026).
+		const surfaces = [...css.matchAll(/--surface: (#[0-9a-f]{6});/g)].map((m) => m[1]);
+		expect(surfaces).toHaveLength(3);
+		const [light, dark, osDark] = surfaces;
 		expect(THEMES.light.surface).toBe(light);
 		expect(THEMES['color-safe'].surface).toBe(light);
 		expect(THEMES.dark.surface).toBe(dark);
+		expect(THEMES.dark.surface).toBe(osDark);
+	});
+
+	it('give the page the same dark colours from the OS setting as from the dark theme', () => {
+		const css = readFileSync(new URL('../theme.css', import.meta.url), 'utf8');
+		const block = (selector: string) => {
+			const start = css.indexOf(`${selector} {`);
+			const body = css.slice(start, css.indexOf('}', start));
+			return body.match(/--[\w-]+: [^;]+;/g);
+		};
+		const dark = block(":root[data-theme='dark']");
+		expect(dark?.length).toBeGreaterThan(5);
+		expect(block(':root:not([data-theme])')).toEqual(dark);
 	});
 
 	it('mark only the shapes that repeat a colour', () => {
