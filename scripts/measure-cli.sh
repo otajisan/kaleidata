@@ -8,6 +8,10 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Before changing directory, so that a path relative to the caller works.
+if [[ -n "${KALEIDATA_BIN:-}" && "$KALEIDATA_BIN" != /* ]]; then
+  KALEIDATA_BIN="$PWD/$KALEIDATA_BIN"
+fi
 cd "$root"
 if (($# == 0)); then
   set -- 100000 1000000
