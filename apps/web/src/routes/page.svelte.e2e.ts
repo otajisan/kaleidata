@@ -82,3 +82,30 @@ test('links to the licenses of the bundled software', async ({ page }) => {
 		await expect(body).toContainText(`${name} `);
 	}
 });
+
+test('links to GitHub Sponsors in a new tab, sending nothing until it is clicked', async ({
+	page
+}) => {
+	await page.goto('/');
+	await expect(page.getByTestId('core-status')).toHaveText(/^kaleidata-core /);
+	await page.waitForLoadState('networkidle');
+	await page.getByTestId('file-input').setInputFiles({
+		name: 'shops.csv',
+		mimeType: 'text/csv',
+		buffer: Buffer.from('shop,units\nA,1\nB,2\nC,3\n')
+	});
+	await expect(page.getByTestId('load-summary')).toContainText('3 行');
+
+	const requests: string[] = [];
+	page.on('request', (req) => requests.push(req.url()));
+	const link = page.getByRole('link', { name: '開発を支援' });
+	await expect(link).toHaveAttribute('href', 'https://github.com/sponsors/otajisan');
+	// A new tab, so that the loaded data is not lost.
+	await expect(link).toHaveAttribute('target', '_blank');
+	await expect(link).toHaveAttribute('rel', /\bnoopener\b/);
+	await link.hover();
+	// Longer than SvelteKit waits before it preloads a hovered link.
+	await page.waitForTimeout(300);
+	// Not clicked, so that the test does not connect to GitHub.
+	expect(requests).toEqual([]);
+});
