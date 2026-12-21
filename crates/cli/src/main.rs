@@ -44,7 +44,7 @@ enum Command {
         output: Option<PathBuf>,
         /// Seed for sampling large data. The same seed gives the same charts
         #[arg(long, default_value_t = 0)]
-        seed: u64,
+        seed: u32,
         /// Indent the JSON
         #[arg(long)]
         pretty: bool,

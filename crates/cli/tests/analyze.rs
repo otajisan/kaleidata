@@ -101,6 +101,21 @@ fn errors_show_no_data_and_write_nothing() {
 }
 
 #[test]
+fn a_missing_output_directory_fails() {
+    let dir = scratch("a_missing_output_directory_fails");
+    let out = dir.join("missing/charts.json");
+    let output = kaleidata(
+        &["analyze", "-", "-o", out.to_str().expect("path")],
+        b"k,n\na,1\n",
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).expect("utf-8");
+    assert!(stderr.starts_with("error: cannot write the output: "));
+    assert!(!stderr.contains("missing"));
+    assert_eq!(fs::read_dir(&dir).expect("read_dir").count(), 0);
+}
+
+#[test]
 fn a_missing_file_is_not_named() {
     let dir = scratch("a_missing_file_is_not_named");
     let missing = dir.join("secret-file-name.csv");
