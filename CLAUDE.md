@@ -127,7 +127,8 @@ pnpm dev                 # WASM を debug ビルドしてから開発サーバ�
 pnpm lint                # Prettier + ESLint
 pnpm typecheck           # svelte-check（警告でも失敗）
 pnpm test                # Vitest
-pnpm test:e2e            # Playwright（chromium。build + preview に対して実行）
+pnpm test:e2e            # Playwright（chromium。build + preview に対して実行）。UI が止まる時間を測るテスト（large.svelte.e2e.ts）は、ほかのテストが終わってから単独で流す
+pnpm test:e2e --project=timing --no-deps  # 時間を測るテストだけを流す
 BASE_URL=<url> pnpm test:e2e  # 起動済みのサーバーや公開した URL に同じ e2e を流す
 pnpm test:e2e:cloudflare # Cloudflare のローカル実装に e2e を流す（先に pnpm build が必要）
 pnpm build               # WASM を release ビルドしてから、静的ファイルを apps/web/build に出力
