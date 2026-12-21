@@ -12,6 +12,11 @@ publish.workspace = true
 name = "kaleidata"
 path = "src/main.rs"
 
+# Synthetic data for scripts/measure-cli.sh (#100). Its tests run with the rest.
+[[example]]
+name = "synth"
+test = true
+
 [dependencies]
 kaleidata-core.workspace = true
 encoding_rs = "0.8"

@@ -136,6 +136,7 @@ pnpm build               # WASM を release ビルドしてから、静的ファ
 cargo run --release -p kaleidata-cli -- serve
 cargo run -p kaleidata-cli -- analyze fixtures/csv/sales.csv --pretty   # JSON は Web のビルドなしで動く
 cargo run -p kaleidata-cli -- analyze fixtures/csv/sales.csv --format html -o charts.html   # HTML は Web のビルドが要る
+bash scripts/measure-cli.sh 100000 1000000   # 合成データで analyze の時間と最大メモリを測る（#100）
 ```
 
 PR を出す前に、Rust と Web の lint・テストがすべて通ることを確認する。
