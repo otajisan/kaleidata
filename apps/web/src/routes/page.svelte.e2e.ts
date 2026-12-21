@@ -83,7 +83,9 @@ test('links to the licenses of the bundled software', async ({ page }) => {
 	}
 });
 
-test('links to GitHub Sponsors in a new tab, sending nothing until it is clicked', async ({
+// Checks the link itself and that hovering it sends nothing. That no request
+// leaves the page at all is what the CSP guarantees (see the tests above).
+test('links to GitHub Sponsors in a new tab, with nothing loaded from the sponsor site', async ({
 	page
 }) => {
 	await page.goto('/');
@@ -103,6 +105,10 @@ test('links to GitHub Sponsors in a new tab, sending nothing until it is clicked
 	// A new tab, so that the loaded data is not lost.
 	await expect(link).toHaveAttribute('target', '_blank');
 	await expect(link).toHaveAttribute('rel', /\bnoopener\b/);
+	// Keeps SvelteKit's router, and so its preloading, away from the link.
+	await expect(link).toHaveAttribute('rel', /\bexternal\b/);
+	// Only a link: no widget, image or script of the sponsor site (ADR-0029).
+	await expect(page.locator('footer').locator('script, img, iframe')).toHaveCount(0);
 	await link.hover();
 	// Longer than SvelteKit waits before it preloads a hovered link.
 	await page.waitForTimeout(300);
