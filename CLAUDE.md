@@ -70,7 +70,7 @@ kaleidata/
 ├─ crates/
 │  ├─ core/                # kaleidata-core: 読み込み・型推定・判定・集計・ChartSpec（I/O なし）
 │  ├─ wasm/                # kaleidata-wasm: wasm-bindgen のバインディング
-│  └─ cli/                 # kaleidata-cli: 単一バイナリ。Web アプリを配信する serve（ADR-0025）。データを扱うコマンドは M5
+│  └─ cli/                 # kaleidata-cli: 単一バイナリ。Web アプリを配信する serve（ADR-0025）と、ファイルからグラフの定義を出す analyze（ADR-0027）。サーバーワーカーは ADR で判断する（#101）
 ├─ apps/
 │  └─ web/                 # SvelteKit (adapter-static) + TypeScript
 │     ├─ src/lib/charts/   # ChartSpec → ECharts のアダプター、テーマ、編集、画像の描画
@@ -134,6 +134,7 @@ pnpm build               # WASM を release ビルドしてから、静的ファ
 
 # 単一バイナリ（先に pnpm build が必要。Web を変えたら両方をビルドし直す）
 cargo run --release -p kaleidata-cli -- serve
+cargo run -p kaleidata-cli -- analyze fixtures/csv/sales.csv --pretty   # analyze は Web のビルドなしで動く
 ```
 
 PR を出す前に、Rust と Web の lint・テストがすべて通ることを確認する。

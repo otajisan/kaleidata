@@ -35,6 +35,20 @@ kaleidata は、静的なファイルを配るだけで動きます。読み込�
 - macOS: `xattr -d com.apple.quarantine ./kaleidata` を実行する
 - Windows: 警告の「詳細情報」から「実行」を選ぶ
 
+### コマンドラインでグラフの定義を出す
+
+同じバイナリで、ブラウザを開かずにファイルを処理できます。画面と同じ処理（文字コードと形式の判定、型推定、グラフの判定）を手元で行い、描けるグラフの定義を JSON で出します。データはどこにも送りません。
+
+```bash
+./kaleidata analyze sales.csv --pretty          # 標準出力に出す
+./kaleidata analyze sales.csv -o charts.json    # ファイルに書く
+cat events.ndjson | ./kaleidata analyze -       # 標準入力から読む
+```
+
+出力の `analysis.specs` の 1 件ずつが、画面の「JSON で書き出す」と同じ形式のグラフの定義です。大きなデータはサンプリングしてから定義を作ります。`--seed` に同じ数を渡すと、同じ結果になります。
+
+読めないファイルのときは、エラーの種類（`invalid_json` など）だけを出して、終了コード 1 で終わります。ログに残っても困らないように、値・列名・ファイル名は出しません。
+
 ## Docker
 
 ```bash

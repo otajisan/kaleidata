@@ -1,7 +1,9 @@
 //! Command-line interface of kaleidata.
 //!
-//! For now it only serves the web app; data commands arrive in M5.
+//! Serves the web app, and runs the core of the web app on files natively.
+//! Data never leaves the machine: no command sends or logs it.
 
+mod analyze;
 mod headers;
 mod serve;
 mod site;
@@ -9,6 +11,7 @@ mod site;
 use std::error::Error;
 use std::io::{self, Write};
 use std::net::{IpAddr, Ipv4Addr};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -32,6 +35,20 @@ enum Command {
         #[arg(long, default_value_t = 8080)]
         port: u16,
     },
+    /// List the charts that a CSV, TSV, JSON or NDJSON file can make, as JSON
+    Analyze {
+        /// File to read. Use - to read standard input
+        input: PathBuf,
+        /// Write the JSON to this file instead of standard output
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Seed for sampling large data. The same seed gives the same charts
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+        /// Indent the JSON
+        #[arg(long)]
+        pretty: bool,
+    },
     /// Print the licenses of the software in this binary
     Licenses,
 }
@@ -40,6 +57,18 @@ fn main() -> ExitCode {
     let Cli { command } = Cli::parse();
     let result = match command {
         Command::Serve { host, port } => serve::run((host, port).into()),
+        Command::Analyze {
+            input,
+            output,
+            seed,
+            pretty,
+        } => analyze::run(&analyze::Options {
+            input,
+            output,
+            seed,
+            pretty,
+        })
+        .map_err(Into::into),
         Command::Licenses => print_licenses(),
     };
     match result {
