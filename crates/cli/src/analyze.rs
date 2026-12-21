@@ -367,6 +367,16 @@ mod tests {
     }
 
     #[test]
+    fn the_default_seed_is_the_web_apps() {
+        // Sampled data gives the same charts in both only with the same seed.
+        let client = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../apps/web/src/lib/worker/client.ts"
+        ));
+        assert!(client.contains(&format!("export const DEFAULT_SEED = {DEFAULT_SEED:#x};")));
+    }
+
+    #[test]
     fn errors_name_the_kind_only() {
         for (bytes, kind) in [
             (&b""[..], "empty_input"),
