@@ -7,6 +7,7 @@ mod analyze;
 mod headers;
 mod serve;
 mod site;
+mod viewer;
 
 use std::error::Error;
 use std::io::{self, Write};
@@ -14,7 +15,10 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::error::ErrorKind;
+use clap::{CommandFactory, Parser, Subcommand};
+
+use analyze::{Format, Theme};
 
 /// Draws every chart that your data can make, without sending the data anywhere.
 #[derive(Parser)]
@@ -35,15 +39,23 @@ enum Command {
         #[arg(long, default_value_t = 8080)]
         port: u16,
     },
-    /// List the charts that a CSV, TSV, JSON or NDJSON file can make, as JSON
+    /// List the charts that a CSV, TSV, JSON or NDJSON file can make, as JSON or
+    /// as an HTML page that draws them offline
     Analyze {
         /// File to read. Use - to read standard input
         input: PathBuf,
-        /// Write the JSON to this file instead of standard output
+        /// Write to this file instead of standard output
         #[arg(short, long)]
         output: Option<PathBuf>,
-        /// Seed for sampling large data. The same seed gives the same charts
-        #[arg(long, default_value_t = 0)]
+        /// What to write
+        #[arg(long, value_enum, default_value_t = Format::Json)]
+        format: Format,
+        /// Colours of the HTML page [default: light]
+        #[arg(long, value_enum)]
+        theme: Option<Theme>,
+        /// Seed for sampling large data. The default is the web app's, and the
+        /// same seed gives the same charts
+        #[arg(long, default_value_t = analyze::DEFAULT_SEED)]
         seed: u32,
         /// Indent the JSON
         #[arg(long)]
@@ -60,15 +72,26 @@ fn main() -> ExitCode {
         Command::Analyze {
             input,
             output,
+            format,
+            theme,
             seed,
             pretty,
-        } => analyze::run(&analyze::Options {
-            input,
-            output,
-            seed,
-            pretty,
-        })
-        .map_err(Into::into),
+        } => {
+            match (format, theme.is_some(), pretty) {
+                (Format::Json, true, _) => conflict("--theme needs --format html"),
+                (Format::Html, _, true) => conflict("--pretty needs --format json"),
+                _ => {}
+            }
+            analyze::run(&analyze::Options {
+                input,
+                output,
+                format,
+                theme: theme.unwrap_or(Theme::Light),
+                seed,
+                pretty,
+            })
+            .map_err(Into::into)
+        }
         Command::Licenses => print_licenses(),
     };
     match result {
@@ -77,6 +100,17 @@ fn main() -> ExitCode {
             eprintln!("error: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Exits as clap does for options of `analyze` that cannot be used together.
+fn conflict(message: &str) -> ! {
+    let mut command = Cli::command();
+    // Names the subcommands after the binary, as parsing does.
+    command.build();
+    match command.find_subcommand_mut("analyze") {
+        Some(analyze) => analyze.error(ErrorKind::ArgumentConflict, message).exit(),
+        None => command.error(ErrorKind::ArgumentConflict, message).exit(),
     }
 }
 
