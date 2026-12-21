@@ -49,3 +49,4 @@ kaleidata の設計判断を記録する場所です。ライブラリの選定�
 | [0024](0024-hosting-and-headers.md) | 公式サイトは Cloudflare で公開し、HTTP ヘッダーは 1 か所の定義から作る | Accepted |
 | [0025](0025-serve.md) | 単一バイナリは axum で配信し、Web アプリをビルド時に埋め込む | Accepted |
 | [0026](0026-ui-design-and-initial-theme.md) | 画面はデザイントークンと OS のフォントで作り、最初のテーマは OS の設定に合わせる | Accepted |
+| [0027](0027-cli-analyze.md) | CLI の analyze は、ブラウザと同じ形の JSON を出し、エラーには種類だけを出す | Accepted |
