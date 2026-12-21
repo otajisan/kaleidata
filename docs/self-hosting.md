@@ -43,9 +43,12 @@ kaleidata は、静的なファイルを配るだけで動きます。読み込�
 ./kaleidata analyze sales.csv --pretty          # 標準出力に出す
 ./kaleidata analyze sales.csv -o charts.json    # ファイルに書く
 cat events.ndjson | ./kaleidata analyze -       # 標準入力から読む
+./kaleidata analyze sales.csv --format html -o charts.html   # グラフを HTML にまとめる
 ```
 
-出力の `analysis.specs` の 1 件ずつが、画面の「JSON で書き出す」と同じ形式のグラフの定義です。大きなデータはサンプリングしてから定義を作ります。`--seed` に同じ数を渡すと、同じ結果になります。
+出力の `analysis.specs` の 1 件ずつが、画面の「JSON で書き出す」と同じ形式のグラフの定義です。大きなデータはサンプリングしてから定義を作ります。サンプリングのシードは画面と同じなので、同じファイルからは画面と同じグラフになります。`--seed` で別の数を渡しても、同じ数なら同じ結果になります。
+
+`--format html` を付けると、すべてのグラフを 1 つの HTML にまとめます。画面で何も選ばずに「まとめて保存」した HTML と同じもので、オフラインで開け、開いても外部と通信しません。色は `--theme light`（既定）、`--theme dark`、`--theme color-safe` から選べます。リリースのバイナリと Docker イメージでは、そのまま使えます。ソースからビルドするときは、先に `pnpm build` が必要です。
 
 `-o` で書いたファイルには、列名や値が入ります。元のデータと同じように扱ってください（Linux と macOS では、自分だけが読める権限で作ります）。
 

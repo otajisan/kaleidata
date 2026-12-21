@@ -3,6 +3,14 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { build, type Plugin } from 'vite';
 import { licenseSections, normalize, npmPackages, SEPARATOR } from './licenses.ts';
+import { DEFAULT_LOOK } from './src/lib/charts/edit.ts';
+import { THEMES } from './src/lib/charts/themes.ts';
+import {
+	VIEWER_FILE,
+	VIEWER_FORMAT,
+	viewerTemplate,
+	type ViewerParts
+} from './src/viewer/template.ts';
 
 const ID = 'virtual:viewer';
 const RESOLVED = `\0${ID}`;
@@ -50,12 +58,31 @@ async function bundle(entry: string): Promise<{ code: string; files: string[] }>
 
 /**
  * Provides `virtual:viewer`: the script, styles and licenses that a saved HTML
- * file is made of, and the hashes its CSP needs (ADR-0022).
+ * file is made of, the hashes its CSP needs, and the page as a template
+ * (ADR-0022). The client build also writes the template, with the themes and
+ * the default look, to `VIEWER_FILE` for the CLI (ADR-0028).
  */
 export function viewer(): Plugin {
 	// The module is loaded for the server and the client build alike.
-	let bundled: ReturnType<typeof bundle> | undefined;
+	let bundled: Promise<{ viewer: ViewerParts; files: string[] }> | undefined;
 	const entry = path.join(root, 'src/viewer/main.ts');
+	const stylesheet = path.join(root, 'src/viewer/viewer.css');
+	const parts = () => {
+		bundled ??= bundle(entry).then(({ code, files }) => {
+			const css = read(stylesheet).trim();
+			const viewer = {
+				script: code,
+				scriptHash: cspHash(code),
+				css,
+				cssHash: cspHash(css),
+				licenses: licenses(files)
+			};
+			return { viewer, files };
+		});
+		// A failure must not be kept: the next load may come after a fix.
+		bundled.catch(() => (bundled = undefined));
+		return bundled;
+	};
 	return {
 		name: 'kaleidata:viewer',
 		resolveId: (id) => (id === ID ? RESOLVED : undefined),
@@ -63,23 +90,26 @@ export function viewer(): Plugin {
 			if (id !== RESOLVED) return;
 			// Watch before bundling, so that fixing a broken build is noticed.
 			this.addWatchFile(entry);
-			bundled ??= bundle(entry);
-			// A failure must not be kept: the next load may come after a fix.
-			bundled.catch(() => (bundled = undefined));
-			const { code, files } = await bundled;
-			const stylesheet = path.join(root, 'src/viewer/viewer.css');
-			const css = read(stylesheet).trim();
+			const { viewer, files } = await parts();
 			for (const file of [...files, stylesheet]) this.addWatchFile(file);
-			const module = {
-				script: code,
-				scriptHash: cspHash(code),
-				css,
-				cssHash: cspHash(css),
-				licenses: licenses(files)
-			};
+			const module = { ...viewer, template: viewerTemplate(viewer) };
 			return Object.entries(module)
 				.map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};`)
 				.join('\n');
+		},
+		async generateBundle() {
+			if (this.environment.name !== 'client') return;
+			const { viewer } = await parts();
+			this.emitFile({
+				type: 'asset',
+				fileName: VIEWER_FILE,
+				source: JSON.stringify({
+					format: VIEWER_FORMAT,
+					template: viewerTemplate(viewer),
+					themes: THEMES,
+					look: DEFAULT_LOOK
+				})
+			});
 		},
 		watchChange() {
 			bundled = undefined;

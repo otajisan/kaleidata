@@ -228,4 +228,6 @@ jobs:
           CI: true
           BASE_URL: http://127.0.0.1:8791
           E2E_SERVER: docker run --rm --read-only --cap-drop ALL -p 127.0.0.1:8791:8080 kaleidata:e2e
+          # The binary in the image, for `analyze --format html` (ADR-0028).
+          KALEIDATA_BIN: ${{ github.workspace }}/dist/amd64/kaleidata
         run: pnpm test:e2e
