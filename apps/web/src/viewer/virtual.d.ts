@@ -9,4 +9,6 @@ declare module 'virtual:viewer' {
 	export const cssHash: string;
 	/** License texts of everything in `script`. */
 	export const licenses: string;
+	/** The whole page, to be filled by `fillTemplate` (ADR-0028). */
+	export const template: string;
 }

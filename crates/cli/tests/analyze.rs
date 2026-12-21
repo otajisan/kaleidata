@@ -125,3 +125,69 @@ fn a_missing_file_is_not_named() {
     assert!(stderr.starts_with("error: cannot read the input: "));
     assert!(!stderr.contains("secret-file-name"));
 }
+
+#[test]
+fn writes_an_html_page_with_the_web_app() {
+    let dir = scratch("writes_an_html_page_with_the_web_app");
+    let out = dir.join("charts.html");
+    let path = fixture("csv/sales.csv");
+    let output = kaleidata(
+        &[
+            "analyze",
+            path.to_str().expect("path"),
+            "--format",
+            "html",
+            "--theme",
+            "dark",
+            "-o",
+            out.to_str().expect("path"),
+        ],
+        b"",
+    );
+    // `licenses` works if and only if the web app is in the binary.
+    if !kaleidata(&["licenses"], b"").status.success() {
+        assert_eq!(output.status.code(), Some(1));
+        let stderr = String::from_utf8(output.stderr).expect("utf-8");
+        assert!(stderr.starts_with("error: this binary was built without the web app"));
+        assert!(!out.exists());
+        return;
+    }
+    assert!(output.status.success());
+    let html = fs::read_to_string(&out).expect("read");
+    assert!(html.starts_with("<!doctype html>"));
+    assert!(html.contains("content=\"default-src 'none'; script-src 'sha256-"));
+    assert!(!html.contains("<!--"));
+    // The page draws every chart of the JSON output, in the dark theme.
+    let payload = html
+        .split("<script type=\"application/json\" id=\"kaleidata\">")
+        .nth(1)
+        .and_then(|rest| rest.split("</script>").next())
+        .expect("payload");
+    let payload = json(payload.as_bytes());
+    assert_eq!(payload["theme"]["dark"], true);
+    let analysis = json(&kaleidata(&["analyze", path.to_str().expect("path")], b"").stdout);
+    let specs = payload["charts"]
+        .as_array()
+        .expect("charts")
+        .iter()
+        .map(|chart| chart["spec"].clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        specs,
+        *analysis["analysis"]["specs"].as_array().expect("specs")
+    );
+}
+
+#[test]
+fn options_of_the_other_format_are_refused() {
+    for args in [
+        &["analyze", "-", "--theme", "dark"][..],
+        &["analyze", "-", "--format", "html", "--pretty"],
+    ] {
+        let output = kaleidata(args, b"k,n\na,1\n");
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty());
+        let stderr = String::from_utf8(output.stderr).expect("utf-8");
+        assert!(stderr.starts_with("error: --"), "{stderr}");
+    }
+}

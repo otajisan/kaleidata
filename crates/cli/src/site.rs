@@ -21,13 +21,26 @@ static EMBEDDED: &[File] = include!(concat!(env!("OUT_DIR"), "/files.rs"));
 /// Holds the header rules. It is not served, as on Cloudflare.
 const HEADERS_FILE: &str = "_headers";
 
-/// The licenses of everything in this binary, as the web build collected them.
-pub fn licenses() -> Result<&'static [u8], SiteError> {
+/// The template of saved HTML files that the web build writes for the CLI
+/// (`VIEWER_FILE` in `apps/web/src/viewer/template.ts`, ADR-0028).
+const VIEWER_FILE: &str = "_viewer.json";
+
+fn embedded_file(path: &str) -> Result<&'static [u8], SiteError> {
     EMBEDDED
         .iter()
-        .find(|file| file.path == "licenses.txt")
+        .find(|file| file.path == path)
         .map(|file| file.body)
         .ok_or(SiteError::NotEmbedded)
+}
+
+/// The licenses of everything in this binary, as the web build collected them.
+pub fn licenses() -> Result<&'static [u8], SiteError> {
+    embedded_file("licenses.txt")
+}
+
+/// The viewer file of the web build, for `analyze --format html`.
+pub fn viewer() -> Result<&'static [u8], SiteError> {
+    embedded_file(VIEWER_FILE)
 }
 
 /// The web app and the headers it has to be served with.
@@ -279,6 +292,15 @@ mod tests {
         assert_eq!(Site::new(&[]).err(), Some(SiteError::NotEmbedded));
         assert_eq!(Site::new(NO_HEADERS).err(), Some(SiteError::BadHeaders));
         assert_eq!(Site::new(BAD_HEADERS).err(), Some(SiteError::BadHeaders));
+    }
+
+    /// Only checks something after `pnpm build`, as in the release workflow.
+    #[test]
+    fn the_embedded_viewer_can_be_filled() {
+        match viewer() {
+            Ok(bytes) => assert!(crate::viewer::Viewer::parse(bytes).is_some()),
+            Err(_) => assert!(EMBEDDED.is_empty(), "the web build has no viewer file"),
+        }
     }
 
     /// Only checks something after `pnpm build`, as in the release workflow.

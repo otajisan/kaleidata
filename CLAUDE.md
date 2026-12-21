@@ -70,7 +70,7 @@ kaleidata/
 ├─ crates/
 │  ├─ core/                # kaleidata-core: 読み込み・型推定・判定・集計・ChartSpec（I/O なし）
 │  ├─ wasm/                # kaleidata-wasm: wasm-bindgen のバインディング
-│  └─ cli/                 # kaleidata-cli: 単一バイナリ。Web アプリを配信する serve（ADR-0025）と、ファイルからグラフの定義を出す analyze（ADR-0027）。サーバーワーカーは ADR で判断する（#101）
+│  └─ cli/                 # kaleidata-cli: 単一バイナリ。Web アプリを配信する serve（ADR-0025）と、ファイルからグラフの定義や HTML を出す analyze（ADR-0027、ADR-0028）。サーバーワーカーは ADR で判断する（#101）
 ├─ apps/
 │  └─ web/                 # SvelteKit (adapter-static) + TypeScript
 │     ├─ src/lib/charts/   # ChartSpec → ECharts のアダプター、テーマ、編集、画像の描画
@@ -79,7 +79,7 @@ kaleidata/
 │     ├─ headers.ts        # HTTP ヘッダーの定義。ビルドが _headers に出力する（ADR-0024）
 │     ├─ wrangler.jsonc    # 公式サイト（Cloudflare）の設定。公開の手順は docs/deploy.md
 │     ├─ licenses-plugin.ts # 同梱ソフトウェアのライセンスを licenses.txt に出す Vite プラグイン
-│     ├─ viewer-plugin.ts  # ビューアーを 1 つのスクリプトにして virtual:viewer で渡す Vite プラグイン
+│     ├─ viewer-plugin.ts  # ビューアーを 1 つのスクリプトにして virtual:viewer で渡し、CLI 用の HTML の雛形を build/_viewer.json に出す Vite プラグイン（ADR-0028）
 │     └─ generated/wasm/   # pnpm build:wasm の出力（git 管理外。#wasm で import）
 ├─ Dockerfile              # 単一バイナリだけのイメージ。ビルド済みの dist/<arch>/kaleidata を使う
 ├─ scripts/                # build-wasm.sh など
@@ -134,7 +134,8 @@ pnpm build               # WASM を release ビルドしてから、静的ファ
 
 # 単一バイナリ（先に pnpm build が必要。Web を変えたら両方をビルドし直す）
 cargo run --release -p kaleidata-cli -- serve
-cargo run -p kaleidata-cli -- analyze fixtures/csv/sales.csv --pretty   # analyze は Web のビルドなしで動く
+cargo run -p kaleidata-cli -- analyze fixtures/csv/sales.csv --pretty   # JSON は Web のビルドなしで動く
+cargo run -p kaleidata-cli -- analyze fixtures/csv/sales.csv --format html -o charts.html   # HTML は Web のビルドが要る
 ```
 
 PR を出す前に、Rust と Web の lint・テストがすべて通ることを確認する。

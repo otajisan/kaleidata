@@ -1,6 +1,7 @@
-//! `kaleidata analyze`: lists the charts of a file as JSON (ADR-0027).
+//! `kaleidata analyze`: lists the charts of a file as JSON (ADR-0027), or
+//! draws them in an HTML page that works offline (ADR-0028).
 //!
-//! The output has the shape of the web worker's result, with the keys of the
+//! The JSON has the shape of the web worker's result, with the keys of the
 //! core. Errors name their kind only: never print values, column names or the
 //! path, which can end up in logs.
 
@@ -11,8 +12,50 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process;
 
+use clap::ValueEnum;
 use kaleidata_core::{Analysis, DetectedEncoding, TextEncoding};
 use serde::Serialize;
+
+use crate::site;
+use crate::viewer::{self, Viewer};
+
+/// The web app's seed (`DEFAULT_SEED`), so that both give the same charts.
+pub const DEFAULT_SEED: u32 = 0x6b61_6c65;
+
+/// Title of the HTML page, as the web app names a page of many charts.
+const TITLE: &str = "kaleidata";
+
+/// What to write.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Format {
+    /// The analysis, with the specs of the charts.
+    Json,
+    /// A page that draws every chart, offline.
+    Html,
+}
+
+/// Colours of an HTML page (ADR-0019).
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Theme {
+    /// Dark on white.
+    Light,
+    /// Light on dark.
+    Dark,
+    /// Light, with colours told apart with colour vision deficiencies.
+    ColorSafe,
+}
+
+impl Theme {
+    /// The name of the theme in the web app.
+    fn name(self) -> &'static str {
+        let [light, dark, color_safe] = viewer::THEMES;
+        match self {
+            Theme::Light => light,
+            Theme::Dark => dark,
+            Theme::ColorSafe => color_safe,
+        }
+    }
+}
 
 /// What to read and where to write.
 pub struct Options {
@@ -20,6 +63,9 @@ pub struct Options {
     pub input: PathBuf,
     /// File to write; standard output if `None`.
     pub output: Option<PathBuf>,
+    pub format: Format,
+    /// Theme of the HTML page.
+    pub theme: Theme,
     /// Seed for sampling; 32 bits, as in the web app, so that both give the
     /// same charts for the same seed.
     pub seed: u32,
@@ -39,6 +85,10 @@ pub enum AnalyzeError {
     Write(io::Error),
     /// The result could not be serialized.
     Serialize,
+    /// HTML needs the viewer of the web build, which is not in this binary.
+    NoViewer,
+    /// The viewer in this binary is not one this code can fill.
+    BadViewer,
 }
 
 impl fmt::Display for AnalyzeError {
@@ -48,6 +98,14 @@ impl fmt::Display for AnalyzeError {
             AnalyzeError::Data(kind) => write!(f, "cannot analyze the input: {kind}"),
             AnalyzeError::Write(error) => write!(f, "cannot write the output: {error}"),
             AnalyzeError::Serialize => f.write_str("cannot serialize the result"),
+            AnalyzeError::NoViewer => f.write_str(
+                "this binary was built without the web app, which HTML needs. \
+                 Run `pnpm build`, then build kaleidata-cli again.",
+            ),
+            AnalyzeError::BadViewer => f.write_str(
+                "the web app in this binary cannot make HTML. \
+                 Run `pnpm build`, then build kaleidata-cli again.",
+            ),
         }
     }
 }
@@ -66,13 +124,24 @@ struct Report {
 
 /// Runs `kaleidata analyze`. Leaves no output file when it fails.
 pub fn run(options: &Options) -> Result<(), AnalyzeError> {
+    // Checked first: without a viewer, the input need not be read.
+    let viewer = match options.format {
+        Format::Json => None,
+        Format::Html => Some(embedded_viewer()?),
+    };
     let bytes = read_input(&options.input).map_err(AnalyzeError::Read)?;
-    let mut json = report(&bytes, options.seed, options.pretty)?;
+    let report = report(&bytes, options.seed)?;
     drop(bytes);
-    json.push('\n');
+    let text = match viewer {
+        None => json(&report, options.pretty)? + "\n",
+        Some(viewer) => viewer
+            .page(&report.analysis.specs, options.theme.name(), TITLE)
+            .map_err(|_| AnalyzeError::Serialize)?,
+    };
+    drop(report);
     match &options.output {
-        Some(path) => write_file(path, json.as_bytes()).map_err(AnalyzeError::Write),
-        None => match io::stdout().lock().write_all(json.as_bytes()) {
+        Some(path) => write_file(path, text.as_bytes()).map_err(AnalyzeError::Write),
+        None => match io::stdout().lock().write_all(text.as_bytes()) {
             // Closed early, as by `kaleidata analyze data.csv | head`.
             Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
             result => result.map_err(AnalyzeError::Write),
@@ -109,6 +178,11 @@ fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     written
 }
 
+fn embedded_viewer() -> Result<Viewer, AnalyzeError> {
+    let bytes = site::viewer().map_err(|_| AnalyzeError::NoViewer)?;
+    Viewer::parse(bytes).ok_or(AnalyzeError::BadViewer)
+}
+
 fn read_input(path: &Path) -> io::Result<Vec<u8>> {
     if path.as_os_str() == "-" {
         let mut bytes = Vec::new();
@@ -119,21 +193,24 @@ fn read_input(path: &Path) -> io::Result<Vec<u8>> {
     }
 }
 
-/// Decodes the bytes, lists their charts, and serializes the report.
-fn report(bytes: &[u8], seed: u32, pretty: bool) -> Result<String, AnalyzeError> {
+/// Decodes the bytes and lists their charts.
+fn report(bytes: &[u8], seed: u32) -> Result<Report, AnalyzeError> {
     let (detected, text) = decode(bytes);
     let analysis = kaleidata_core::analyze(&text, u64::from(seed))
         .map_err(|error| AnalyzeError::Data(error.kind()))?;
-    let report = Report {
+    Ok(Report {
         status: "ok",
         encoding: detected.encoding,
         has_invalid_bytes: detected.has_invalid_bytes,
         analysis,
-    };
+    })
+}
+
+fn json(report: &Report, pretty: bool) -> Result<String, AnalyzeError> {
     let json = if pretty {
-        serde_json::to_string_pretty(&report)
+        serde_json::to_string_pretty(report)
     } else {
-        serde_json::to_string(&report)
+        serde_json::to_string(report)
     };
     json.map_err(|_| AnalyzeError::Serialize)
 }
@@ -168,7 +245,11 @@ mod tests {
     }
 
     fn analyzed_with_seed(bytes: &[u8], seed: u32) -> serde_json::Value {
-        serde_json::from_str(&report(bytes, seed, false).expect("report")).expect("json")
+        serde_json::from_str(&json_text(bytes, seed, false)).expect("json")
+    }
+
+    fn json_text(bytes: &[u8], seed: u32, pretty: bool) -> String {
+        json(&report(bytes, seed).expect("report"), pretty).expect("json")
     }
 
     #[test]
@@ -276,16 +357,23 @@ mod tests {
     #[test]
     fn the_same_seed_gives_the_same_output() {
         let bytes = fixture!("csv/many_numbers.csv");
-        assert_eq!(
-            report(bytes, 7, false).expect("report"),
-            report(bytes, 7, false).expect("report")
-        );
-        let pretty = report(bytes, 7, true).expect("report");
+        assert_eq!(json_text(bytes, 7, false), json_text(bytes, 7, false));
+        let pretty = json_text(bytes, 7, true);
         assert!(pretty.contains('\n'));
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&pretty).expect("json"),
             analyzed_with_seed(bytes, 7)
         );
+    }
+
+    #[test]
+    fn the_default_seed_is_the_web_apps() {
+        // Sampled data gives the same charts in both only with the same seed.
+        let client = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../apps/web/src/lib/worker/client.ts"
+        ));
+        assert!(client.contains(&format!("export const DEFAULT_SEED = {DEFAULT_SEED:#x};")));
     }
 
     #[test]
@@ -295,7 +383,9 @@ mod tests {
             (b" \n\t\n", "empty_input"),
             (b"[{\"secret\": 1", "invalid_json"),
         ] {
-            let error = report(bytes, 0, false).expect_err("error");
+            let Err(error) = report(bytes, 0) else {
+                panic!("no error");
+            };
             assert_eq!(
                 error.to_string(),
                 format!("cannot analyze the input: {kind}")
