@@ -126,6 +126,66 @@ fn a_missing_file_is_not_named() {
 }
 
 #[test]
+fn the_input_limit_is_inclusive_and_names_no_data() {
+    const MB: usize = 1024 * 1024;
+    let dir = scratch("the_input_limit_is_inclusive_and_names_no_data");
+    // Blank lines are empty input: past the limit, but no data to analyze.
+    let blank = vec![b'\n'; MB];
+    let at_limit = dir.join("at-limit.csv");
+    fs::write(&at_limit, &blank).expect("write");
+    let at_limit = at_limit.to_str().expect("path");
+    for output in [
+        kaleidata(&["analyze", at_limit, "--max-input-mb", "1"], b""),
+        kaleidata(&["analyze", "-", "--max-input-mb", "1"], &blank),
+    ] {
+        assert_eq!(output.status.code(), Some(1));
+        let stderr = String::from_utf8(output.stderr).expect("utf-8");
+        assert_eq!(stderr, "error: cannot analyze the input: empty_input\n");
+    }
+
+    // One byte more is refused, from a file or from standard input.
+    let mut over = b"secret-column\nsecret-value\n".to_vec();
+    over.resize(MB + 1, b'\n');
+    let path = dir.join("secret-file-name.csv");
+    fs::write(&path, &over).expect("write");
+    let path = path.to_str().expect("path");
+    for output in [
+        kaleidata(&["analyze", path, "--max-input-mb", "1"], b""),
+        kaleidata(&["analyze", "-", "--max-input-mb", "1"], &over),
+    ] {
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        let stderr = String::from_utf8(output.stderr).expect("utf-8");
+        assert_eq!(
+            stderr,
+            "error: cannot read the input: larger than the limit of 1 MB \
+             (raise it with --max-input-mb)\n"
+        );
+    }
+}
+
+#[test]
+fn the_default_input_limit_is_128_mb() {
+    let dir = scratch("the_default_input_limit_is_128_mb");
+    let path = dir.join("large.csv");
+    // A sparse file: no disk space, refused from its size before reading.
+    let file = fs::File::create(&path).expect("create");
+    file.set_len(128 * 1024 * 1024 + 1).expect("set_len");
+    drop(file);
+    let output = kaleidata(&["analyze", path.to_str().expect("path")], b"");
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).expect("utf-8");
+    assert!(stderr.contains("the limit of 128 MB"), "{stderr}");
+}
+
+#[test]
+fn the_input_limit_must_be_positive() {
+    let output = kaleidata(&["analyze", "-", "--max-input-mb", "0"], b"k,n\na,1\n");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+}
+
+#[test]
 fn writes_an_html_page_with_the_web_app() {
     let dir = scratch("writes_an_html_page_with_the_web_app");
     let out = dir.join("charts.html");

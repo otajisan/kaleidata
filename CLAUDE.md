@@ -70,7 +70,7 @@ kaleidata/
 ├─ crates/
 │  ├─ core/                # kaleidata-core: 読み込み・型推定・判定・集計・ChartSpec（I/O なし）
 │  ├─ wasm/                # kaleidata-wasm: wasm-bindgen のバインディング
-│  └─ cli/                 # kaleidata-cli: 単一バイナリ。Web アプリを配信する serve（ADR-0025）と、ファイルからグラフの定義や HTML を出す analyze（ADR-0027、ADR-0028）。サーバーワーカーは ADR で判断する（#101）
+│  └─ cli/                 # kaleidata-cli: 単一バイナリ。Web アプリを配信する serve（ADR-0025）と、ファイルからグラフの定義や HTML を出す analyze（ADR-0027、ADR-0028、ADR-0030）。サーバーワーカーは ADR で判断する（#101）
 ├─ apps/
 │  └─ web/                 # SvelteKit (adapter-static) + TypeScript
 │     ├─ src/lib/charts/   # ChartSpec → ECharts のアダプター、テーマ、編集、画像の描画

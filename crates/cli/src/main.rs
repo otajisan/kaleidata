@@ -60,6 +60,16 @@ enum Command {
         /// Indent the JSON
         #[arg(long)]
         pretty: bool,
+        /// Largest input to read, in MB (1,048,576 bytes). Data takes about 5
+        /// times its size in memory, and up to about 30 times when most cells
+        /// are empty
+        #[arg(
+            long,
+            value_name = "MB",
+            default_value_t = analyze::DEFAULT_MAX_INPUT_MB,
+            value_parser = clap::value_parser!(u64).range(1..)
+        )]
+        max_input_mb: u64,
     },
     /// Print the licenses of the software in this binary
     Licenses,
@@ -76,6 +86,7 @@ fn main() -> ExitCode {
             theme,
             seed,
             pretty,
+            max_input_mb,
         } => {
             match (format, theme.is_some(), pretty) {
                 (Format::Json, true, _) => conflict("--theme needs --format html"),
@@ -89,6 +100,7 @@ fn main() -> ExitCode {
                 theme: theme.unwrap_or(Theme::Light),
                 seed,
                 pretty,
+                max_input_mb,
             })
             .map_err(Into::into)
         }
