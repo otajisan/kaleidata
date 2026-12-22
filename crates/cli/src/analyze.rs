@@ -218,9 +218,11 @@ fn read_input(path: &Path, limit_mb: u64) -> Result<Vec<u8>, AnalyzeError> {
 
 /// Reads to the end, or returns `None` as soon as there are more than
 /// `limit` bytes, so that a large input is never read whole. `size` is the
-/// expected length, to allocate once.
+/// expected length, to allocate once (one byte more, for the read that finds
+/// the end).
 fn read_at_most(reader: impl Read, limit: u64, size: u64) -> io::Result<Option<Vec<u8>>> {
-    let mut bytes = Vec::with_capacity(usize::try_from(size.min(limit)).unwrap_or(0));
+    let capacity = size.min(limit).saturating_add(1);
+    let mut bytes = Vec::with_capacity(usize::try_from(capacity).unwrap_or(0));
     reader
         .take(limit.saturating_add(1))
         .read_to_end(&mut bytes)?;
