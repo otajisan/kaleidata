@@ -38,15 +38,18 @@ pub const TYPE_THRESHOLD: f64 = 0.95;
 /// dates temporal, booleans and text nominal. Ordinal columns are not
 /// inferred yet.
 ///
-/// Runs in time linear in the number of cells.
-pub fn infer(raw: &RawTable) -> Table {
-    let rows = raw.row_count();
-    let (profiles, columns) = raw
-        .names()
-        .iter()
-        .zip(raw.columns())
-        .map(|(name, cells)| infer_column(name, cells, rows))
-        .unzip();
+/// Runs in time linear in the number of cells. Takes the raw table so that
+/// each text column is freed as soon as it is typed, or kept as it is when
+/// it stays text unchanged.
+pub fn infer(raw: RawTable) -> Table {
+    let (names, raw_columns, rows) = raw.into_parts();
+    let mut profiles = Vec::with_capacity(names.len());
+    let mut columns = Vec::with_capacity(names.len());
+    for (name, cells) in names.into_iter().zip(raw_columns) {
+        let (profile, column) = infer_column(name, cells, rows);
+        profiles.push(profile);
+        columns.push(column);
+    }
     Table {
         schema: Schema {
             row_count: rows as u64,
@@ -56,7 +59,7 @@ pub fn infer(raw: &RawTable) -> Table {
     }
 }
 
-fn infer_column(name: &str, cells: &TextColumn, rows: usize) -> (ColumnProfile, Column) {
+fn infer_column(name: String, cells: TextColumn, rows: usize) -> (ColumnProfile, Column) {
     let present = || {
         cells
             .iter()
@@ -113,7 +116,14 @@ fn infer_column(name: &str, cells: &TextColumn, rows: usize) -> (ColumnProfile, 
             Column::DateTime,
         ),
         _ => {
-            let column: TextColumn = (0..rows).map(cell).collect();
+            // Keep the cells as they are when no cell is trimmed or becomes
+            // missing: the copy would be the same column.
+            let unchanged = cells.len() == rows && (0..rows).all(|i| cells.get(i) == cell(i));
+            let column = if unchanged {
+                cells
+            } else {
+                (0..rows).map(cell).collect()
+            };
             let distinct = column.iter().flatten().collect::<HashSet<&str>>().len();
             let present = column.iter().flatten().count();
             (Column::Text(column), distinct, present)
@@ -131,7 +141,7 @@ fn infer_column(name: &str, cells: &TextColumn, rows: usize) -> (ColumnProfile, 
         (rows - present_count) as f64 / rows as f64
     };
     let profile = ColumnProfile {
-        name: name.to_owned(),
+        name,
         data_type,
         measure,
         cardinality: cardinality as u64,

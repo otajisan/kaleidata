@@ -130,8 +130,7 @@ pub fn run(options: &Options) -> Result<(), AnalyzeError> {
         Format::Html => Some(embedded_viewer()?),
     };
     let bytes = read_input(&options.input).map_err(AnalyzeError::Read)?;
-    let report = report(&bytes, options.seed)?;
-    drop(bytes);
+    let report = report(bytes, options.seed)?;
     let text = match viewer {
         None => json(&report, options.pretty)? + "\n",
         Some(viewer) => viewer
@@ -194,10 +193,16 @@ fn read_input(path: &Path) -> io::Result<Vec<u8>> {
 }
 
 /// Decodes the bytes and lists their charts.
-fn report(bytes: &[u8], seed: u32) -> Result<Report, AnalyzeError> {
-    let (detected, text) = decode(bytes);
-    let analysis = kaleidata_core::analyze(&text, u64::from(seed))
-        .map_err(|error| AnalyzeError::Data(error.kind()))?;
+fn report(bytes: Vec<u8>, seed: u32) -> Result<Report, AnalyzeError> {
+    let (detected, read) = {
+        let (detected, text) = decode(&bytes);
+        (detected, kaleidata_core::read_raw(&text))
+    };
+    // The raw table owns its cells: free the input before typing them.
+    drop(bytes);
+    let (raw, format) = read.map_err(|error| AnalyzeError::Data(error.kind()))?;
+    let table = kaleidata_core::infer(raw);
+    let analysis = kaleidata_core::analyze_table(&table, format, u64::from(seed));
     Ok(Report {
         status: "ok",
         encoding: detected.encoding,
@@ -249,7 +254,7 @@ mod tests {
     }
 
     fn json_text(bytes: &[u8], seed: u32, pretty: bool) -> String {
-        json(&report(bytes, seed).expect("report"), pretty).expect("json")
+        json(&report(bytes.to_vec(), seed).expect("report"), pretty).expect("json")
     }
 
     #[test]
@@ -383,7 +388,7 @@ mod tests {
             (b" \n\t\n", "empty_input"),
             (b"[{\"secret\": 1", "invalid_json"),
         ] {
-            let Err(error) = report(bytes, 0) else {
+            let Err(error) = report(bytes.to_vec(), 0) else {
                 panic!("no error");
             };
             assert_eq!(

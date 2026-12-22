@@ -15,7 +15,7 @@ fn table(csv: &str) -> Table {
     )
     .expect("readable")
     .table;
-    infer(&raw)
+    infer(raw)
 }
 
 fn types(table: &Table) -> Vec<DataType> {
@@ -157,6 +157,26 @@ fn text_cells_are_trimmed() {
 }
 
 #[test]
+fn text_columns_keep_clean_cells_and_trim_the_others() {
+    // `clean` needs no change; `messy` has spaces, a missing marker and an
+    // empty cell.
+    let table = table("clean,messy\nab,  ab \ncd,NA\nef,\ngh,cd\n");
+    let cells = |index: usize| match &table.columns[index] {
+        Column::Text(cells) => cells
+            .iter()
+            .map(|cell| cell.map(str::to_owned))
+            .collect::<Vec<_>>(),
+        _ => panic!("not text"),
+    };
+    let some = |cell: &str| Some(cell.to_owned());
+    assert_eq!(cells(0), [some("ab"), some("cd"), some("ef"), some("gh")]);
+    assert_eq!(cells(1), [some("ab"), None, None, some("cd")]);
+    assert_eq!(table.schema.columns[0].cardinality, 4);
+    assert_eq!(table.schema.columns[1].cardinality, 2);
+    assert_eq!(table.schema.columns[1].missing_ratio, 0.5);
+}
+
+#[test]
 fn high_cardinality_is_counted_exactly() {
     let mut csv = String::from("id,label\n");
     for i in 0..50_000 {
@@ -181,7 +201,7 @@ proptest! {
             .join("\n");
         let raw = read_delimited(&csv, &DelimitedOptions { delimiter: None, has_header: Some(true) });
         if let Ok(raw) = raw {
-            let table = infer(&raw.table);
+            let table = infer(raw.table);
             prop_assert_eq!(table.columns.len(), table.schema.columns.len());
             for (column, profile) in table.columns.iter().zip(&table.schema.columns) {
                 prop_assert_eq!(column.len() as u64, table.schema.row_count);
@@ -189,6 +209,25 @@ proptest! {
                 prop_assert!(profile.cardinality <= table.schema.row_count);
             }
         }
+    }
+
+    #[test]
+    fn text_cells_are_trimmed_with_markers_missing(cells in proptest::collection::vec("[ ab]{0,3}|NA|x", 1..40)) {
+        // "x" keeps the column text even when every other cell is missing.
+        let csv: String = std::iter::once("c".to_owned())
+            .chain(std::iter::once("x".to_owned()))
+            .chain(cells.iter().map(|c| format!("\"{c}\"")))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let table = table(&csv);
+        let Column::Text(column) = &table.columns[0] else {
+            panic!("not text");
+        };
+        let expected = std::iter::once("x").chain(cells.iter().map(String::as_str)).map(|cell| {
+            let cell = cell.trim();
+            (!cell.is_empty() && cell != "NA").then_some(cell)
+        });
+        prop_assert!(column.iter().eq(expected));
     }
 
     #[test]

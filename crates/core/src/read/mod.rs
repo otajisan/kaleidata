@@ -46,6 +46,12 @@ impl RawTable {
     pub fn row_count(&self) -> usize {
         self.row_count
     }
+
+    /// Names, columns and row count, so that inference can free each column
+    /// as soon as it is typed.
+    pub(crate) fn into_parts(self) -> (Vec<String>, Vec<TextColumn>, usize) {
+        (self.names, self.columns, self.row_count)
+    }
 }
 
 // Hand-written so that column names never appear in debug output (ADR-0001).
