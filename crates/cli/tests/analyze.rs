@@ -1,7 +1,7 @@
 //! Runs `kaleidata analyze` as a user would.
 
 use std::fs;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
@@ -19,12 +19,11 @@ fn kaleidata(args: &[&str], stdin: &[u8]) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn");
-    child
-        .stdin
-        .take()
-        .expect("stdin")
-        .write_all(stdin)
-        .expect("write stdin");
+    // The command may exit without reading standard input, as when its
+    // arguments are refused, and then the pipe is closed under the write.
+    if let Err(error) = child.stdin.take().expect("stdin").write_all(stdin) {
+        assert_eq!(error.kind(), ErrorKind::BrokenPipe, "write stdin: {error}");
+    }
     child.wait_with_output().expect("wait")
 }
 

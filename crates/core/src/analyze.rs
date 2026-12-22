@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::infer::infer;
 use crate::read::{
-    DelimitedOptions, Delimiter, looks_like_ndjson, read_delimited, read_json, read_ndjson,
+    DelimitedOptions, Delimiter, RawTable, looks_like_ndjson, read_delimited, read_json,
+    read_ndjson,
 };
 use crate::rule::Binding;
 use crate::rules::{Omitted, Rejected, evaluate};
@@ -63,12 +64,20 @@ impl std::fmt::Debug for Analysis {
     }
 }
 
-/// Reads decoded text into a typed table.
+/// Reads decoded text into a typed table: [`read_raw`], then [`infer`].
+pub fn read_table(text: &str) -> Result<(Table, InputFormat)> {
+    let (raw, format) = read_raw(text)?;
+    Ok((infer(raw), format))
+}
+
+/// Reads decoded text into a table of text cells, before type inference.
+/// The table owns its cells, so the caller can free `text` before calling
+/// [`infer`].
 ///
 /// Text whose first non-whitespace character is `[` or `{` is read as JSON
 /// (or NDJSON, when it is one value per line); anything else as delimited
 /// text with the delimiter and header guessed.
-pub fn read_table(text: &str) -> Result<(Table, InputFormat)> {
+pub fn read_raw(text: &str) -> Result<(RawTable, InputFormat)> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     // In delimited text a leading tab or space can be an empty first cell, so
     // only whole blank lines are dropped before reading.
@@ -103,7 +112,7 @@ pub fn read_table(text: &str) -> Result<(Table, InputFormat)> {
         };
         (read.table, format)
     };
-    Ok((infer(&raw), format))
+    Ok((raw, format))
 }
 
 /// Lists the charts a table supports. `seed` drives sampling, so the same

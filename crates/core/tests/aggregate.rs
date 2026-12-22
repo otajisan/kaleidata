@@ -21,7 +21,7 @@ fn table(csv: &str) -> Table {
         },
     )
     .expect("readable");
-    infer(&raw.table)
+    infer(raw.table)
 }
 
 fn text(s: &str) -> Value {
@@ -176,7 +176,7 @@ proptest! {
             .join("\n");
         let raw = read_delimited(&csv, &DelimitedOptions { delimiter: None, has_header: Some(true) });
         if let Ok(raw) = raw {
-            let table = infer(&raw.table);
+            let table = infer(raw.table);
             let grouped = group_by(&table, 0, None, Aggregate::Count).expect("groupable");
             let total: f64 = grouped.values.iter().map(|v| match v { Value::Number(n) => *n, _ => 0.0 }).sum();
             prop_assert_eq!(total as u64 + grouped.skipped as u64, table.schema.row_count);
@@ -184,10 +184,47 @@ proptest! {
     }
 
     #[test]
+    fn grouped_values_match_a_sort_of_pairs(
+        rows in proptest::collection::vec((proptest::option::of(0u8..6), proptest::option::of(-20i8..20)), 0..80),
+    ) {
+        // Halves test the float order; -20 stands for "-0", which reads as 0.
+        let number = |v: i8| if v == -20 { ("-0".to_owned(), 0.0) } else { let v = f64::from(v) / 2.0; (v.to_string(), v) };
+        // The first row has no key, so it is left out, but makes `v` numeric
+        // even when every other value is missing.
+        let csv = ["k,v".to_owned(), ",0.5".to_owned()]
+            .into_iter()
+            .chain(rows.iter().map(|(k, v)| {
+                let k = k.map_or(String::new(), |k| format!("k{k}"));
+                let v = v.map_or(String::new(), |v| number(v).0);
+                format!("{k},{v}")
+            }))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let table = table(&csv);
+        let grouped = group_values(&table, 0, 1).expect("numeric");
+        let mut pairs: Vec<(String, f64)> = rows
+            .iter()
+            .filter_map(|&(k, v)| Some((format!("k{}", k?), number(v?).1)))
+            .collect();
+        pairs.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut keys: Vec<Value> = pairs.iter().map(|(k, _)| text(k)).collect();
+        keys.dedup();
+        let values: Vec<f64> = pairs.iter().map(|&(_, v)| v).collect();
+        prop_assert_eq!(&grouped.keys, &keys);
+        prop_assert_eq!(&grouped.values, &values);
+        prop_assert!(grouped.values.iter().all(|v| v.is_sign_positive() || *v != 0.0));
+        prop_assert_eq!(grouped.ends.len(), keys.len());
+        for (index, key) in keys.iter().enumerate() {
+            let group: Vec<f64> = pairs.iter().filter(|(k, _)| text(k) == *key).map(|&(_, v)| v).collect();
+            prop_assert_eq!(grouped.group(index), Some(&group[..]));
+        }
+    }
+
+    #[test]
     fn samples_are_unique_sorted_and_bounded(rows in 0usize..300, limit in 0usize..50, seed in any::<u64>()) {
         let csv = std::iter::once("x".to_owned()).chain((0..rows).map(|i| i.to_string())).collect::<Vec<_>>().join("\n");
         let raw = read_delimited(&csv, &DelimitedOptions { delimiter: None, has_header: Some(true) }).expect("readable");
-        let table = infer(&raw.table);
+        let table = infer(raw.table);
         let sample = sample_rows(&table, &[0], limit, seed).expect("sampleable");
         prop_assert_eq!(sample.len(), limit.min(rows));
         prop_assert!(sample.windows(2).all(|w| w[0] < w[1]));

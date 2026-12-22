@@ -96,8 +96,11 @@ impl std::fmt::Debug for Distributions {
 }
 
 /// Groups the values of the numeric `value` column by the `key` column and
-/// sorts each group, leaving out rows whose key or value is missing. One sort of (key, value) pairs does both, so no hash
-/// map is needed.
+/// sorts each group, leaving out rows whose key or value is missing.
+///
+/// Values are first placed group after group, so the sort then compares
+/// plain integers within one group and never the keys: sorting every (key,
+/// value) pair at once spent most of its time comparing keys.
 ///
 /// # Errors
 ///
@@ -114,30 +117,72 @@ pub fn group_values(
         Column::Float(v) => Numbers::Float(v),
         _ => return Err(Unrepresentable::NotNumeric { column: value }),
     };
-    let mut pairs = Vec::new();
+    // The group of every row (`usize::MAX` if the row is left out), with
+    // groups numbered in the order their keys first appear.
+    let mut ids: HashMap<Key<'_>, usize> = HashMap::new();
+    let mut firsts: Vec<(Key<'_>, u64)> = Vec::new();
+    let mut sizes: Vec<usize> = Vec::new();
+    let mut row_groups = Vec::with_capacity(keys.len());
     for row in 0..keys.len() {
-        if let (Some(k), Some(v)) = (key_at(keys, row), values.get(row))
-            && v.is_finite()
-        {
-            pairs.push((k, ordered_from_f64(v)));
-        }
-    }
-    heap_sort(&mut pairs);
-    let mut grouped = Distributions::default();
-    let mut current = None;
-    for (k, bits) in pairs {
-        if current != Some(k) {
-            if current.is_some() {
-                grouped.ends.push(grouped.values.len());
+        let group = match (key_at(keys, row), values.get(row)) {
+            (Some(k), Some(v)) if v.is_finite() => {
+                let next = sizes.len();
+                let id = *ids.entry(k).or_insert(next);
+                if id == next {
+                    sizes.push(0);
+                    firsts.push((k, id as u64));
+                }
+                if let Some(size) = sizes.get_mut(id) {
+                    *size += 1;
+                }
+                id
             }
-            grouped.keys.push(k.to_value());
-            current = Some(k);
+            _ => usize::MAX,
+        };
+        row_groups.push(group);
+    }
+    drop(ids);
+
+    // Groups in key order. Keys are distinct, so the group number never
+    // decides the order.
+    heap_sort(&mut firsts);
+    let mut grouped = Distributions {
+        keys: Vec::with_capacity(firsts.len()),
+        values: Vec::new(),
+        ends: Vec::with_capacity(firsts.len()),
+    };
+    let mut next_slot = vec![0; sizes.len()];
+    let mut end = 0;
+    for (k, id) in firsts {
+        if let Some((slot, size)) = usize::try_from(id)
+            .ok()
+            .and_then(|id| next_slot.get_mut(id).zip(sizes.get(id)))
+        {
+            *slot = end;
+            end += size;
         }
-        grouped.values.push(f64_from_ordered(bits));
+        grouped.keys.push(k.to_value());
+        grouped.ends.push(end);
     }
-    if current.is_some() {
-        grouped.ends.push(grouped.values.len());
+
+    let mut bits = vec![0; end];
+    for (row, &group) in row_groups.iter().enumerate() {
+        if let (Some(slot), Some(v)) = (next_slot.get_mut(group), values.get(row)) {
+            if let Some(b) = bits.get_mut(*slot) {
+                *b = ordered_from_f64(v);
+            }
+            *slot += 1;
+        }
     }
+    drop(row_groups);
+    let mut start = 0;
+    for &end in &grouped.ends {
+        if let Some(group) = bits.get_mut(start..end) {
+            heap_sort(group);
+        }
+        start = end;
+    }
+    grouped.values = bits.into_iter().map(f64_from_ordered).collect();
     Ok(grouped)
 }
 

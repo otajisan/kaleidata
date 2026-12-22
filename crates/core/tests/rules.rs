@@ -27,7 +27,7 @@ fn table(csv: &str) -> Table {
         },
     )
     .expect("readable");
-    infer(&raw.table)
+    infer(raw.table)
 }
 
 fn sales() -> Table {
