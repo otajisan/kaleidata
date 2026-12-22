@@ -33,14 +33,33 @@ export interface BulkResult {
 	failed: number;
 }
 
-/** A zip file that is built one entry at a time. */
-class ZipWriter {
-	readonly #chunks: Uint8Array<ArrayBuffer>[] = [];
+/** Bytes of zip output kept as chunks before they are moved into a blob. */
+export const ZIP_PART_BYTES = 8 * 1024 * 1024;
+
+/**
+ * A zip file that is built one entry at a time. The output moves into a blob
+ * every `partBytes` or so: a blob copies its bytes when it is made, and
+ * copying the whole zip at the end (over 100 MB of PNG) blocked the page for
+ * long. A blob made of blobs copies nothing.
+ */
+export class ZipWriter {
+	readonly #partBytes: number;
+	readonly #parts: Blob[] = [];
+	#chunks: Uint8Array<ArrayBuffer>[] = [];
+	#chunkBytes = 0;
 	#error: Error | null = null;
 	readonly #zip = new Zip((error, chunk) => {
-		if (error) this.#error = error;
-		else this.#chunks.push(chunk);
+		if (error) {
+			this.#error = error;
+		} else {
+			this.#chunks.push(chunk);
+			this.#chunkBytes += chunk.length;
+		}
 	});
+
+	constructor(partBytes = ZIP_PART_BYTES) {
+		this.#partBytes = partBytes;
+	}
 
 	/** Adds a file. Pass `compress: false` for data that is already compressed. */
 	add(name: string, bytes: Uint8Array, compress: boolean): void {
@@ -48,12 +67,22 @@ class ZipWriter {
 		this.#zip.add(entry);
 		entry.push(bytes, true);
 		if (this.#error) throw this.#error;
+		if (this.#chunkBytes >= this.#partBytes) this.#seal();
 	}
 
 	finish(): Blob {
 		this.#zip.end();
 		if (this.#error) throw this.#error;
-		return new Blob(this.#chunks, { type: 'application/zip' });
+		this.#seal();
+		return new Blob(this.#parts, { type: 'application/zip' });
+	}
+
+	/** Moves the chunks so far into a blob. */
+	#seal(): void {
+		if (this.#chunks.length === 0) return;
+		this.#parts.push(new Blob(this.#chunks));
+		this.#chunks = [];
+		this.#chunkBytes = 0;
 	}
 }
 
