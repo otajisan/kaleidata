@@ -25,7 +25,7 @@ pub const DEFAULT_SEED: u32 = 0x6b61_6c65;
 /// Title of the HTML page, as the web app names a page of many charts.
 const TITLE: &str = "kaleidata";
 
-/// Largest input read by default, in MB (ADR-0029). Data takes about 5 times
+/// Largest input read by default, in MB (ADR-0030). Data takes about 5 times
 /// its size in memory, and up to about 30 times when most cells are empty.
 pub const DEFAULT_MAX_INPUT_MB: u64 = 128;
 
@@ -433,7 +433,7 @@ mod tests {
 
     #[test]
     fn the_default_input_limit_is_documented() {
-        // ADR-0029, docs/self-hosting.md and `--help`.
+        // ADR-0030, docs/self-hosting.md and `--help`.
         assert_eq!(DEFAULT_MAX_INPUT_MB * MB, 128 * 1024 * 1024);
         assert_eq!(
             AnalyzeError::TooLarge { limit_mb: 128 }.to_string(),
