@@ -85,9 +85,7 @@ test('links to the licenses of the bundled software', async ({ page }) => {
 
 // Checks the link itself and that hovering it sends nothing. That no request
 // leaves the page at all is what the CSP guarantees (see the tests above), and
-// that nothing is sent after a file is loaded is in privacy.svelte.e2e.ts. No
-// file is loaded here: drawing a gallery would add load next to the timing
-// tests in large.svelte.e2e.ts, which run in parallel.
+// that nothing is sent after a file is loaded is in privacy.svelte.e2e.ts.
 test('links to GitHub Sponsors in a new tab, with nothing loaded from the sponsor site', async ({
 	page
 }) => {
