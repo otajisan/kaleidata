@@ -7,7 +7,7 @@
 
 use std::borrow::Cow;
 use std::fmt;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process;
@@ -24,6 +24,13 @@ pub const DEFAULT_SEED: u32 = 0x6b61_6c65;
 
 /// Title of the HTML page, as the web app names a page of many charts.
 const TITLE: &str = "kaleidata";
+
+/// Largest input read by default, in MB (ADR-0029). Data takes about 5 times
+/// its size in memory, and up to about 30 times when most cells are empty.
+pub const DEFAULT_MAX_INPUT_MB: u64 = 128;
+
+/// Bytes in an MB, as in the web app's limit.
+const MB: u64 = 1024 * 1024;
 
 /// What to write.
 #[derive(Clone, Copy, ValueEnum)]
@@ -71,6 +78,8 @@ pub struct Options {
     pub seed: u32,
     /// Indent the JSON.
     pub pretty: bool,
+    /// Largest input to read, in MB; larger inputs are refused.
+    pub max_input_mb: u64,
 }
 
 /// Why `analyze` failed. Holds no user data.
@@ -78,6 +87,8 @@ pub struct Options {
 pub enum AnalyzeError {
     /// The input could not be read from the disk or standard input.
     Read(io::Error),
+    /// The input is larger than the limit, in MB.
+    TooLarge { limit_mb: u64 },
     /// The input was read but is not data the core can read; holds
     /// `kaleidata_core::Error::kind`.
     Data(&'static str),
@@ -95,6 +106,11 @@ impl fmt::Display for AnalyzeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             AnalyzeError::Read(error) => write!(f, "cannot read the input: {error}"),
+            AnalyzeError::TooLarge { limit_mb } => write!(
+                f,
+                "cannot read the input: larger than the limit of {limit_mb} MB \
+                 (raise it with --max-input-mb)"
+            ),
             AnalyzeError::Data(kind) => write!(f, "cannot analyze the input: {kind}"),
             AnalyzeError::Write(error) => write!(f, "cannot write the output: {error}"),
             AnalyzeError::Serialize => f.write_str("cannot serialize the result"),
@@ -129,7 +145,7 @@ pub fn run(options: &Options) -> Result<(), AnalyzeError> {
         Format::Json => None,
         Format::Html => Some(embedded_viewer()?),
     };
-    let bytes = read_input(&options.input).map_err(AnalyzeError::Read)?;
+    let bytes = read_input(&options.input, options.max_input_mb)?;
     let report = report(bytes, options.seed)?;
     let text = match viewer {
         None => json(&report, options.pretty)? + "\n",
@@ -182,14 +198,33 @@ fn embedded_viewer() -> Result<Viewer, AnalyzeError> {
     Viewer::parse(bytes).ok_or(AnalyzeError::BadViewer)
 }
 
-fn read_input(path: &Path) -> io::Result<Vec<u8>> {
-    if path.as_os_str() == "-" {
-        let mut bytes = Vec::new();
-        io::stdin().lock().read_to_end(&mut bytes)?;
-        Ok(bytes)
+/// Reads the whole input, or fails if it has more than `limit_mb` MB.
+fn read_input(path: &Path, limit_mb: u64) -> Result<Vec<u8>, AnalyzeError> {
+    let limit = limit_mb.saturating_mul(MB);
+    let read = if path.as_os_str() == "-" {
+        read_at_most(io::stdin().lock(), limit, 0)
     } else {
-        fs::read(path)
-    }
+        let file = File::open(path).map_err(AnalyzeError::Read)?;
+        // The size of a regular file is known: refuse it before reading.
+        let size = file.metadata().map_or(0, |metadata| metadata.len());
+        if size > limit {
+            return Err(AnalyzeError::TooLarge { limit_mb });
+        }
+        read_at_most(file, limit, size)
+    };
+    read.map_err(AnalyzeError::Read)?
+        .ok_or(AnalyzeError::TooLarge { limit_mb })
+}
+
+/// Reads to the end, or returns `None` as soon as there are more than
+/// `limit` bytes, so that a large input is never read whole. `size` is the
+/// expected length, to allocate once.
+fn read_at_most(reader: impl Read, limit: u64, size: u64) -> io::Result<Option<Vec<u8>>> {
+    let mut bytes = Vec::with_capacity(usize::try_from(size.min(limit)).unwrap_or(0));
+    reader
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= limit).then_some(bytes))
 }
 
 /// Decodes the bytes and lists their charts.
@@ -379,6 +414,30 @@ mod tests {
             "/../../apps/web/src/lib/worker/client.ts"
         ));
         assert!(client.contains(&format!("export const DEFAULT_SEED = {DEFAULT_SEED:#x};")));
+    }
+
+    #[test]
+    fn reads_up_to_the_limit_and_no_further() {
+        let bytes = [7u8; 10];
+        let read = |reader: &[u8], limit, size| read_at_most(reader, limit, size).expect("read");
+        assert_eq!(read(&bytes, 10, 10), Some(bytes.to_vec()));
+        assert_eq!(read(&bytes, 10, 0), Some(bytes.to_vec()));
+        assert_eq!(read(&bytes, 9, 10), None);
+        assert_eq!(read(b"", 0, 0), Some(Vec::new()));
+        assert_eq!(read(b"x", 0, 0), None);
+        // Stops after one byte past the limit, even when the input never ends.
+        assert_eq!(read_at_most(io::repeat(0), 5, 0).expect("read"), None);
+    }
+
+    #[test]
+    fn the_default_input_limit_is_documented() {
+        // ADR-0029, docs/self-hosting.md and `--help`.
+        assert_eq!(DEFAULT_MAX_INPUT_MB * MB, 128 * 1024 * 1024);
+        assert_eq!(
+            AnalyzeError::TooLarge { limit_mb: 128 }.to_string(),
+            "cannot read the input: larger than the limit of 128 MB \
+             (raise it with --max-input-mb)"
+        );
     }
 
     #[test]

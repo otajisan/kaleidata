@@ -52,3 +52,4 @@ kaleidata の設計判断を記録する場所です。ライブラリの選定�
 | [0027](0027-cli-analyze.md) | CLI の analyze は、ブラウザと同じ形の JSON を出し、エラーには種類だけを出す | Accepted |
 | [0028](0028-cli-html.md) | CLI の HTML は、Web のビルドが作る雛形を Web と同じように埋めて書き出す | Accepted |
 | [0029](0029-no-ads-sponsor-link.md) | 開発の支援は寄付のリンクだけで受け、広告やトラッキングを入れない | Accepted |
+| [0029](0029-cli-input-limit.md) | CLI の入力は既定で 128 MB までにし、`--max-input-mb` で変えられるようにする | Accepted |
