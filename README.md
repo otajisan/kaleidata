@@ -68,6 +68,12 @@ cargo run --release -p kaleidata-cli -- serve   # ビルドした Web アプリ�
 
 公式サイトの公開とリリースの手順は [docs/deploy.md](docs/deploy.md) にあります。
 
+## 支援
+
+kaleidata が役に立ったら、[GitHub Sponsors](https://github.com/sponsors/otajisan) で開発を支援できます。画面の下の「開発を支援」からも開けます。
+
+kaleidata には、広告・アクセス解析・トラッキングを入れません。支援の受け付けは、寄付のサイトへのリンクだけにしています（[ADR-0029](docs/adr/0029-no-ads-sponsor-link.md)）。
+
 ## ライセンス
 
 次のどちらかを選んで利用できます。

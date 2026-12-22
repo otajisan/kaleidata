@@ -233,6 +233,14 @@
 		<a href={resolve('privacy/')} target="_blank" rel="noopener">プライバシーポリシー</a>
 		<!-- Written by the build (licenses-plugin.ts), so `pnpm dev` does not have it. -->
 		<a href="{resolve('/')}licenses.txt" target="_blank" rel="external noopener">ライセンス</a>
+		<!-- Only a link: no script, image or widget of the sponsor site (ADR-0029). -->
+		<a
+			href="https://github.com/sponsors/otajisan"
+			target="_blank"
+			rel="external noopener noreferrer"
+		>
+			開発を支援
+		</a>
 	</p>
 </footer>
 

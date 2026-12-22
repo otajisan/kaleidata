@@ -82,3 +82,31 @@ test('links to the licenses of the bundled software', async ({ page }) => {
 		await expect(body).toContainText(`${name} `);
 	}
 });
+
+// Checks the link itself and that hovering it sends nothing. That no request
+// leaves the page at all is what the CSP guarantees (see the tests above), and
+// that nothing is sent after a file is loaded is in privacy.svelte.e2e.ts.
+test('links to GitHub Sponsors in a new tab, with nothing loaded from the sponsor site', async ({
+	page
+}) => {
+	await page.goto('/');
+	await expect(page.getByTestId('core-status')).toHaveText(/^kaleidata-core /);
+	await page.waitForLoadState('networkidle');
+
+	const requests: string[] = [];
+	page.on('request', (req) => requests.push(req.url()));
+	const link = page.getByRole('link', { name: '開発を支援' });
+	await expect(link).toHaveAttribute('href', 'https://github.com/sponsors/otajisan');
+	// A new tab, so that the loaded data is not lost.
+	await expect(link).toHaveAttribute('target', '_blank');
+	await expect(link).toHaveAttribute('rel', /\bnoopener\b/);
+	// Keeps SvelteKit's router, and so its preloading, away from the link.
+	await expect(link).toHaveAttribute('rel', /\bexternal\b/);
+	// Only a link: no widget, image or script of the sponsor site (ADR-0029).
+	await expect(page.locator('footer').locator('script, img, iframe')).toHaveCount(0);
+	await link.hover();
+	// Longer than SvelteKit waits before it preloads a hovered link.
+	await page.waitForTimeout(300);
+	// Not clicked, so that the test does not connect to GitHub.
+	expect(requests).toEqual([]);
+});
