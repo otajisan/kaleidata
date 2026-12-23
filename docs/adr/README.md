@@ -53,3 +53,4 @@ kaleidata の設計判断を記録する場所です。ライブラリの選定�
 | [0028](0028-cli-html.md) | CLI の HTML は、Web のビルドが作る雛形を Web と同じように埋めて書き出す | Accepted |
 | [0029](0029-no-ads-sponsor-link.md) | 開発の支援は寄付のリンクだけで受け、広告やトラッキングを入れない | Accepted |
 | [0030](0030-cli-input-limit.md) | CLI の入力は既定で 128 MB までにし、`--max-input-mb` で変えられるようにする | Accepted |
+| [0031](0031-no-server-worker.md) | サーバーワーカーモードは入れず、ブラウザに収まらないデータは CLI で扱う | Accepted |

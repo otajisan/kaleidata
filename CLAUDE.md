@@ -23,7 +23,7 @@ kaleidata は、JSON / CSV / TSV などのデータをブラウザにドラッ�
 - テレメトリ・アクセス解析・外部フォントや CDN の読み込みを足さない。必要になったら ADR を書いて相談する。
 - Web アプリには CSP `connect-src 'self'` を設定し、テストで確認する。
 - `<meta>` の CSP は Web Worker に効かない（同一オリジンの Worker の CSP は、Worker スクリプト自身のレスポンスヘッダーで決まる）。Worker スクリプトには HTTP ヘッダーで CSP（`apps/web/headers.ts` の `WORKER_CSP`）を付ける。ヘッダーの定義はこのファイルだけに置き、ビルドが `_headers` として出力する。どの配布形態でも、この `_headers` のとおりにヘッダーを付ける（ADR-0024）。Worker のコードでは、ESLint で通信 API（`fetch` など）を禁止している。
-- 任意のサーバーワーカーモード（M5）でも、データはメモリ / tmpfs 上でだけ扱い、ディスクやログに残さない。既定はオフ。
+- データをサーバーに送って処理するモード（サーバーワーカー）は入れない。ブラウザに収まらないデータは CLI で扱う（ADR-0031）。入れ直すときは、ADR-0031 を置き換える ADR を書く。
 
 ## アーキテクチャ
 
@@ -37,9 +37,9 @@ kaleidata は、JSON / CSV / TSV などのデータをブラウザにドラッ�
 [サーバー] 静的ファイルの配信のみ
 ```
 
-- **Rust のコアは描画ライブラリを知らない。** コアの出力は中間表現 `ChartSpec`（JSON にシリアライズできる、ライブラリ非依存のグラフ定義）まで。ECharts の option への変換はフロント側のアダプターが行う。これで描画ライブラリの差し替えや、CLI・サーバーワーカーでのコアの再利用ができる。
+- **Rust のコアは描画ライブラリを知らない。** コアの出力は中間表現 `ChartSpec`（JSON にシリアライズできる、ライブラリ非依存のグラフ定義）まで。ECharts の option への変換はフロント側のアダプターが行う。これで描画ライブラリの差し替えや、CLI でのコアの再利用ができる。
 - **コアは I/O をしない。** `kaleidata-core` はバイト列や文字列を受け取って結果を返す純粋なライブラリにする。ファイル・ネットワーク・時刻・乱数への直接アクセスは呼び出し側（wasm / cli / server）に置く（サンプリングの乱数はシードを引数で受け取る）。
-- **同じコアを 3 か所で使う**: ブラウザ（wasm）、CLI（ネイティブ）、サーバーワーカー（ネイティブ、M5）。
+- **同じコアを 2 か所で使う**: ブラウザ（wasm）と CLI（ネイティブ）。
 
 ### グラフの判定と生成
 
@@ -70,7 +70,7 @@ kaleidata/
 ├─ crates/
 │  ├─ core/                # kaleidata-core: 読み込み・型推定・判定・集計・ChartSpec（I/O なし）
 │  ├─ wasm/                # kaleidata-wasm: wasm-bindgen のバインディング
-│  └─ cli/                 # kaleidata-cli: 単一バイナリ。Web アプリを配信する serve（ADR-0025）と、ファイルからグラフの定義や HTML を出す analyze（ADR-0027、ADR-0028、ADR-0030）。サーバーワーカーは ADR で判断する（#101）
+│  └─ cli/                 # kaleidata-cli: 単一バイナリ。Web アプリを配信する serve（ADR-0025）と、ファイルからグラフの定義や HTML を出す analyze（ADR-0027、ADR-0028、ADR-0030）。サーバーワーカーは入れない（ADR-0031）
 ├─ apps/
 │  └─ web/                 # SvelteKit (adapter-static) + TypeScript
 │     ├─ src/lib/charts/   # ChartSpec → ECharts のアダプター、テーマ、編集、画像の描画
@@ -94,7 +94,7 @@ kaleidata/
 
 | 領域 | 採用 | 備考 |
 |---|---|---|
-| コア | Rust（stable。版は `rust-toolchain.toml` で固定し、上げるときは同じ PR で `rust-version` も更新する）、`csv`、`serde` / `serde_json` | `arrow-rs` と Polars は WASM のサイズが大きいので、コアでは使わない。使うならネイティブ版（CLI・サーバーワーカー）だけ（ADR-0005） |
+| コア | Rust（stable。版は `rust-toolchain.toml` で固定し、上げるときは同じ PR で `rust-version` も更新する）、`csv`、`serde` / `serde_json` | `arrow-rs` と Polars は WASM のサイズが大きいので、コアでは使わない。使うならネイティブ版（CLI）だけ（ADR-0005） |
 | WASM | `wasm-bindgen`、ターゲット `wasm32-unknown-unknown` | ビルドツール（wasm-pack か wasm-bindgen-cli）は M0 で決めて ADR に残す |
 | Worker | Web Worker ＋ Comlink | |
 | フロント | SvelteKit（adapter-static）、TypeScript（strict）、Vite | |
@@ -234,7 +234,7 @@ git config --local --add credential.https://github.com.helper '!f() { test "$1" 
 - **M2 判定エンジンと網羅**: 宣言的な成立条件、候補の列挙、グラフの種類の追加、自動集計、並び順、成立しなかったものの理由の一覧。
 - **M3 書き出しと仕上げ**: PNG / SVG / HTML（オフラインで開ける同梱版）/ JSON、一括 zip、テーマ、簡易編集、ネストした JSON と NDJSON。
 - **M4 公開とセルフホスト**: 静的ホスティングでの公開、CSP、Docker / 単一バイナリ / 静的ファイルのリリース、プライバシーポリシー。
-- **M5 大規模データとサーバーワーカー（任意）**: CLI、axum ＋ ジョブキュー ＋ ワーカーによる、保存しない分散処理。
+- **M5 大規模データとサーバーワーカー（任意）**: CLI（`kaleidata analyze` の JSON と HTML、入力の上限）。サーバーワーカーは入れないことにした（ADR-0031）。
 
 ## やらないこと
 
