@@ -7,7 +7,8 @@ const ROWS = 100_000;
 /**
  * Longest the UI thread may be blocked at once while a large file is loaded
  * and the gallery is drawn. Long tasks start at 50 ms. On a desktop there
- * are none at all; the limit leaves room for slower CI runners.
+ * are none at all; the limit leaves room for slower CI runners. On CI a
+ * test that goes over it runs once more (see playwright.config.ts).
  */
 const MAX_LONG_TASK_MS = 200;
 

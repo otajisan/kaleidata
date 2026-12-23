@@ -1,7 +1,7 @@
 import { unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { PAYLOAD_ID } from '../viewer/payload';
-import { entryName, saveCharts } from './bulk';
+import { entryName, saveCharts, ZipWriter } from './bulk';
 import { DEFAULT_LOOK } from './charts/edit';
 import { THEMES } from './charts/themes';
 import { SPEC_VERSION, type ChartSpec } from './spec';
@@ -73,6 +73,28 @@ describe('saveCharts', () => {
 			tables: 1,
 			failed: 0
 		});
+	});
+});
+
+describe('ZipWriter', () => {
+	const files = [
+		['a.png', 'stored as it is'],
+		['b.svg', '<svg>deflated</svg>'.repeat(50)],
+		['c.json', '{"n": 1}']
+	] as const;
+
+	async function zipped(partBytes: number) {
+		const zip = new ZipWriter(partBytes);
+		const encoder = new TextEncoder();
+		for (const [name, text] of files) zip.add(name, encoder.encode(text), name !== 'a.png');
+		return unzip(zip.finish());
+	}
+
+	it('gives the same files whether the output is moved into blobs often or never', async () => {
+		const whole = await zipped(Number.POSITIVE_INFINITY);
+		expect(whole).toEqual(Object.fromEntries(files));
+		// One byte moves the output into a new blob after every file.
+		expect(await zipped(1)).toEqual(whole);
 	});
 });
 
