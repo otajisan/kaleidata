@@ -36,7 +36,7 @@ M4 まで終わっています。M5 を進めています。
 | M2 判定エンジンと網羅 | 宣言的な成立条件、候補の列挙、グラフの種類の追加、並び順 |
 | M3 書き出しと仕上げ | SVG / HTML / JSON の書き出し、一括 zip、テーマ、簡易編集 |
 | M4 公開とセルフホスト | 静的ホスティングでの公開、Docker / 単一バイナリのリリース |
-| M5 大規模データ（任意） | CLI（`kaleidata analyze` ほか）、保存しない分散処理のサーバーワーカー（入れるかは ADR で判断する） |
+| M5 大規模データ（任意） | CLI（`kaleidata analyze` ほか）。データをサーバーに送って処理するサーバーワーカーは、入れないことにした（[ADR-0031](docs/adr/0031-no-server-worker.md)） |
 
 進み具合は [マイルストーン](https://github.com/otajisan/kaleidata/milestones) を参照してください。
 
