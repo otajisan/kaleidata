@@ -2,6 +2,8 @@
 
 JSON / CSV / TSV などのデータをブラウザにドラッグ&ドロップするだけで、そのデータで描けるグラフを網羅的に生成し、ギャラリーとして並べる可視化ツールです。並んだ候補から使えるものを選び、PNG / SVG / HTML / JSON で書き出せます。
 
+![サンプルの CSV から kaleidata が並べたグラフのギャラリー](docs/images/gallery.png)
+
 **すぐに使う: https://kaleidata.morningcode.workers.dev**
 
 自分の PC やサーバーでも動かせます（[手順](docs/self-hosting.md)）。
